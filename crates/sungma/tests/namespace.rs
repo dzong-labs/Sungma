@@ -332,6 +332,11 @@ fn a_refused_namespace_shows_one_problem_per_line() -> TestResult {
         "relation '0' references '9', which the namespace doesn't declare\n\
          relation '0' is declared more than once"
     );
+    assert_eq!(
+        refused.joined("; "),
+        "relation '0' references '9', which the namespace doesn't declare; \
+         relation '0' is declared more than once"
+    );
     Ok(())
 }
 
