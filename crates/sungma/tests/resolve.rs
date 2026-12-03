@@ -6,7 +6,7 @@ use sungma::{
     graph::Fact,
     id::{NamespaceId, RelationId},
     name::{FactName, NamespaceName, RelationName, SubjectName},
-    namespace::{Constraint, Namespace, Problem},
+    namespace::{Constraint, Namespace},
     rewrite::Rewrite,
 };
 use sungma_names::store::NameWriter;
@@ -55,10 +55,6 @@ fn found<N: PartialEq + Display, I: Copy>(ids: &[(N, I)], name: &N) -> TestResul
         .find(|(n, _)| n == name)
         .ok_or_else(|| format!("{name} wasn't resolved"))?;
     Ok(*id)
-}
-
-fn listed(problems: Vec<Problem>) -> String {
-    format!("{problems:?}")
 }
 
 #[tokio::test]
@@ -181,8 +177,7 @@ async fn a_namespace_gets_its_relation_names_back() -> TestResult {
             ]),
             vec![],
         ),
-    ])
-    .map_err(listed)?;
+    ])?;
     let mut ids = Vec::new();
     for name in namespace.names() {
         ids.push((name.clone(), resolve::relation(dictionary, name).await?));
@@ -234,8 +229,7 @@ fn a_namespace_names_each_relation_once_in_the_order_met() -> TestResult {
         (named("owner")?, Rewrite::This, identities()),
         (named("parent")?, Rewrite::This, identities()),
         (named("banned")?, Rewrite::This, identities()),
-    ])
-    .map_err(listed)?;
+    ])?;
     let names: Vec<&str> = namespace.names().iter().map(|name| name.as_str()).collect();
     assert_eq!(names, ["viewer", "owner", "parent", "banned"]);
     Ok(())

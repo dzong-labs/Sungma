@@ -41,6 +41,7 @@ use sungma::{
     name::{NameError, NamespaceName, RelationName, quote},
     namespace::{Constraint, MAX_REWRITE_DEPTH, Namespace, NamespaceError, Problem},
     non_empty::NonEmpty,
+    problems::Problems,
     rewrite::Rewrite,
 };
 
@@ -141,8 +142,8 @@ pub enum ErrorKind {
 /// Linear in the document's length: one JSON pass, one pass over each
 /// expression's lexemes, and [`Namespace::new`]'s linear check. A document
 /// past [`MAX_RELATIONS`] is refused after the JSON pass alone.
-pub fn parse(text: &str) -> Result<NamespaceDocument, Vec<DocumentError>> {
-    let fail = |kind| Err(vec![error(None, None, kind)]);
+pub fn parse(text: &str) -> Result<NamespaceDocument, Refusal> {
+    let fail = |kind| Err(Problems(vec![error(None, None, kind)]));
     if text.len() > MAX_DOCUMENT_BYTES {
         return fail(ErrorKind::TooLarge);
     }
@@ -171,7 +172,7 @@ pub fn parse(text: &str) -> Result<NamespaceDocument, Vec<DocumentError>> {
 fn read(
     namespace: Text<'_>,
     relations: Result<Vec<(Text<'_>, Leaf<'_>)>, ErrorKind>,
-) -> Result<NamespaceDocument, Vec<DocumentError>> {
+) -> Result<NamespaceDocument, Refusal> {
     let mut errors = Errors::default();
     // A name that fails is still kept, unchecked, for the checks that
     // follow; the document is refused, so it never leaves.
@@ -189,7 +190,7 @@ fn read(
         Ok(entries) => entries,
         Err(kind) => {
             errors.push(None, None, kind);
-            return Err(errors.finish().unwrap_or_default());
+            return Err(Problems(errors.finish().unwrap_or_default()));
         }
     };
     let declared = entries
@@ -201,7 +202,7 @@ fn read(
         // Nothing past the limit is read, so a hostile document costs no
         // more than its library's pass over it.
         errors.push(None, None, ErrorKind::TooManyRelations(declared));
-        return Err(errors.finish().unwrap_or_default());
+        return Err(Problems(errors.finish().unwrap_or_default()));
     }
     let mut relations = Vec::new();
     for (name, value) in entries {
@@ -270,7 +271,7 @@ fn read(
             errors.at(Some(at), names[at].as_str(), None, kind);
         }
     };
-    let relations = Namespace::new(relations).map_err(&mut report);
+    let relations = Namespace::new(relations).map_err(|Problems(problems)| report(problems));
     if let Ok(relations) = &relations {
         // Only references to this namespace itself can be checked here.
         report(relations.references(&namespace, |_, _| None));
@@ -280,7 +281,7 @@ fn read(
             namespace,
             relations,
         }),
-        (errors, _) => Err(errors.unwrap_or_default()),
+        (errors, _) => Err(Problems(errors.unwrap_or_default())),
     }
 }
 
@@ -327,9 +328,7 @@ pub fn constraint(text: &str) -> Result<NamedConstraint, NameError> {
 }
 
 /// Every problem a refused namespace document was found with.
-#[derive(Debug, Error)]
-#[error("{}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))]
-pub struct Refusal(pub Vec<DocumentError>);
+pub type Refusal = Problems<DocumentError>;
 
 fn error(relation: Option<&str>, column: Option<usize>, kind: ErrorKind) -> DocumentError {
     DocumentError {

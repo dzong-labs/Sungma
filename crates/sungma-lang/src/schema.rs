@@ -42,6 +42,7 @@ use thiserror::Error;
 use sungma::{
     name::{NameError, NamespaceName, RelationName, quote},
     namespace::{Constraint, Namespace, Problem},
+    problems::Problems,
     rewrite::Rewrite,
 };
 
@@ -80,6 +81,8 @@ impl SchemaError {
     }
 }
 
+pub type SchemaRefusal = Problems<SchemaError>;
+
 const NAMESPACE_OR_END: &str = "'namespace:' or the end";
 const RELATION: &str = "a relation, 'namespace:' or the end";
 const CONSTRAINT: &str = "a constraint";
@@ -90,14 +93,14 @@ const AFTER_CONSTRAINTS: &str = "',', '=', a relation, 'namespace:' or the end";
 ///
 /// Linear in the document's length: one pass to lex it, one to parse it, and
 /// [`Namespace::new`]'s linear check of each namespace.
-pub fn parse(text: &str) -> Result<Vec<NamespaceDocument>, Vec<SchemaError>> {
+pub fn parse(text: &str) -> Result<Vec<NamespaceDocument>, SchemaRefusal> {
     let fail = |kind| {
-        Err(vec![SchemaError {
+        Err(Problems(vec![SchemaError {
             namespace: None,
             relation: None,
             place: None,
             kind,
-        }])
+        }]))
     };
     if text.len() > MAX_DOCUMENT_BYTES {
         return fail(ErrorKind::TooLarge);
@@ -115,7 +118,7 @@ pub fn parse(text: &str) -> Result<Vec<NamespaceDocument>, Vec<SchemaError>> {
     let namespaces = reader.document();
     match reader.finish() {
         None => Ok(namespaces),
-        Some(errors) => Err(errors),
+        Some(errors) => Err(Problems(errors)),
     }
 }
 
@@ -472,7 +475,7 @@ impl<'a> Reader<'_, 'a> {
         let names: Vec<_> = relations.iter().map(|(name, ..)| name.clone()).collect();
         match Namespace::new(relations) {
             Ok(relations) => Some((relations, places)),
-            Err(problems) => {
+            Err(Problems(problems)) => {
                 for Problem { at, error } in problems {
                     let kind = ErrorKind::Namespace(quoted(error));
                     let failure = (Some(places[at]), kind);

@@ -36,7 +36,7 @@ use sungma_table::{
     write::{CommitError, ItemWriter, Step, Work},
 };
 
-use super::{Parse, Print, TestResult, namespace_of, parse, print};
+use super::{Parse, Print, TestResult, parse, print};
 use crate::{
     rows::RowWriter,
     store::{
@@ -158,7 +158,11 @@ pub const OWNER: RelationId = RelationId(0);
 pub const OTHER: RelationId = RelationId(1);
 
 pub fn declaring(relation: RelationId) -> TestResult<Namespace> {
-    namespace_of(vec![(relation, This, vec![Constraint::Identity])])
+    Ok(Namespace::new(vec![(
+        relation,
+        This,
+        vec![Constraint::Identity],
+    )])?)
 }
 
 /// Interns `doc`, `owner` and `other`, and creates `doc` declaring `owner`.
@@ -453,7 +457,7 @@ pub async fn a_namespace_write_reads_and_guards_only_the_namespaces_it_judges<E:
     let latest = |namespace| sungma_schema::namespaces::latest_key(namespace);
     let seen = |keys: &Arc<Mutex<Vec<Key>>>, namespace| keys.lock().contains(&latest(namespace));
     // `doc` is judged through the factset `other` takes it in.
-    let following = namespace_of(vec![
+    let following = Namespace::new(vec![
         (OWNER, This, vec![Constraint::Resource(plain)]),
         (OTHER, This, vec![Constraint::Resource(DOC)]),
         (
@@ -475,7 +479,7 @@ pub async fn a_namespace_write_reads_and_guards_only_the_namespaces_it_judges<E:
     watched.read.lock().clear();
     watched.committed.lock().clear();
     // `doc` is judged through the constraint `doc#owner`.
-    let constraining = namespace_of(vec![(
+    let constraining = Namespace::new(vec![(
         OWNER,
         This,
         vec![
@@ -511,7 +515,11 @@ pub async fn a_namespace_write_that_fills_one_unit_of_work_is_written<E: Table>(
             .iter()
             .map(|&namespace| Constraint::Subjectset(namespace, OWNER))
             .collect();
-        namespace_of(vec![(OWNER, This, constraints)]).map(NamespaceWrite::Create)
+        Ok(NamespaceWrite::Create(Namespace::new(vec![(
+            OWNER,
+            This,
+            constraints,
+        )])?))
     };
     writer.write_namespace(one, judged_by(&[DOC])?).await?;
     let refused = writer

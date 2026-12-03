@@ -1,7 +1,5 @@
 //! Namespaces are checked whole when declared.
 
-use std::fmt::Debug;
-
 use sungma::{
     id::{NamespaceId, RelationId},
     namespace::{
@@ -9,6 +7,7 @@ use sungma::{
         NamespaceError, Problem,
     },
     nonempty,
+    problems::Problems,
     rewrite::Rewrite::{self, Computed, Exclusion, This, Union},
 };
 use sungma_lang::namespace::{ErrorKind, Refusal, parse};
@@ -20,22 +19,18 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// Parses and checks the document.
 fn load(json: &str) -> Result<(), Refusal> {
-    parse(json).map(|_| ()).map_err(Refusal)
+    parse(json).map(|_| ())
 }
 
 /// The one namespace error a document is refused with.
 fn refused(json: &str) -> TestResult<NamespaceError> {
-    match parse(json).map_err(<[_; 1]>::try_from) {
+    match parse(json).map_err(|Problems(errors)| <[_; 1]>::try_from(errors)) {
         Err(Ok([error])) => match error.kind {
             ErrorKind::Namespace(error) => Ok(error),
             other => Err(format!("expected a namespace error, got {other:?}").into()),
         },
         other => Err(format!("expected one error, got {other:?}").into()),
     }
-}
-
-fn listed<P: Debug>(problems: Vec<P>) -> String {
-    format!("{problems:?}")
 }
 
 /// Relation `relation` reading `this`, taking identities.
@@ -205,7 +200,7 @@ fn nested_in(
 async fn declare(rewrite: Rewrite<&'static str>) -> Result<(), Vec<NamespaceError>> {
     Namespace::<_, &str>::new(vec![("deep", rewrite, vec![Constraint::Identity])])
         .map(|_| ())
-        .map_err(|problems| problems.into_iter().map(|problem| problem.error).collect())
+        .map_err(|Problems(problems)| problems.into_iter().map(|problem| problem.error).collect())
 }
 
 #[tokio::test]
@@ -265,10 +260,10 @@ fn a_namespace_built_with_a_relation_twice_is_refused() {
     let result = Namespace::new(vec![stored(RelationId(0)), stored(RelationId(0))]);
     assert_eq!(
         result.err(),
-        Some(vec![Problem {
+        Some(Problems(vec![Problem {
             at: 1,
             error: NamespaceError::DuplicateRelation("0".to_owned()),
-        }])
+        }]))
     );
 }
 
@@ -295,7 +290,7 @@ fn a_large_cycle_built_in_code_is_one_problem() -> TestResult {
     let ring: Vec<_> = (0..count)
         .map(|i| computed(i, Computed((i + 1) % count)))
         .collect();
-    let problems = Namespace::new(ring).err().ok_or("built")?;
+    let Problems(problems) = Namespace::new(ring).err().ok_or("built")?;
     let [
         Problem {
             at: 0,
@@ -313,7 +308,7 @@ fn a_large_cycle_built_in_code_is_one_problem() -> TestResult {
 
 #[test]
 fn every_problem_is_returned_in_declaration_order() -> TestResult {
-    let problems = Namespace::new(vec![
+    let Problems(problems) = Namespace::new(vec![
         computed(0, Computed(9)),
         computed(1, Computed(8)),
         computed(2, Computed(3)),
@@ -324,6 +319,24 @@ fn every_problem_is_returned_in_declaration_order() -> TestResult {
     .ok_or("built")?;
     let found: Vec<_> = problems.iter().map(|problem| problem.at).collect();
     assert_eq!(found, [0, 1, 2, 4]);
+    Ok(())
+}
+
+#[test]
+fn a_refused_namespace_shows_one_problem_per_line() -> TestResult {
+    let refused = Namespace::new(vec![computed(0, Computed(9)), stored(0)])
+        .err()
+        .ok_or("built")?;
+    assert_eq!(
+        refused.to_string(),
+        "relation '0' references '9', which the namespace doesn't declare\n\
+         relation '0' is declared more than once"
+    );
+    assert_eq!(
+        refused.joined("; "),
+        "relation '0' references '9', which the namespace doesn't declare; \
+         relation '0' is declared more than once"
+    );
     Ok(())
 }
 
@@ -341,8 +354,7 @@ fn a_cycle_error_names_a_bounded_path() {
 
 #[test]
 fn a_namespace_keeps_its_declaration_order() -> TestResult {
-    let namespace =
-        Namespace::new(vec![stored(2), computed(0, Computed(2)), stored(1)]).map_err(listed)?;
+    let namespace = Namespace::new(vec![stored(2), computed(0, Computed(2)), stored(1)])?;
     let order: Vec<_> = namespace
         .relations()
         .map(|(relation, _)| *relation)
@@ -354,7 +366,7 @@ fn a_namespace_keeps_its_declaration_order() -> TestResult {
 #[test]
 fn a_cycle_path_stays_within_its_relations() -> TestResult {
     // a and b reach each other; b also leads out to c, which leads nowhere back.
-    let problems = Namespace::new(vec![
+    let Problems(problems) = Namespace::new(vec![
         computed(0, Computed(1)),
         computed(1, Union(nonempty![Computed(2), Computed(0)])),
         stored(2),
@@ -373,7 +385,7 @@ fn a_cycle_path_stays_within_its_relations() -> TestResult {
 
 #[test]
 fn a_relation_reading_this_without_constraints_is_refused() -> TestResult {
-    let errors = parse(r#"{ "file": { "owner": "this", "viewer": "owner | this" } }"#)
+    let Problems(errors) = parse(r#"{ "file": { "owner": "this", "viewer": "owner | this" } }"#)
         .err()
         .ok_or("parsed")?;
     let [owner, viewer] = errors.as_slice() else {
@@ -410,8 +422,7 @@ fn a_computed_relation_with_constraints_is_refused() -> TestResult {
 
 #[test]
 fn a_rewrite_left_out_reads_this() -> TestResult {
-    let document =
-        parse(r#"{ "file": { "owner": { "constraints": ["identity"] } } }"#).map_err(Refusal)?;
+    let document = parse(r#"{ "file": { "owner": { "constraints": ["identity"] } } }"#)?;
     let owner = "owner".parse()?;
     assert_eq!(
         document.relations.rewrite(&owner).map(|rewrite| &**rewrite),
@@ -444,7 +455,7 @@ fn a_constraint_written_twice_is_refused_once() -> TestResult {
     let json = r#"{ "file": {
         "owner": { "constraints": ["identity", "folder", "identity", "identity", "folder"] }
     } }"#;
-    let errors = parse(json).err().ok_or("parsed")?;
+    let Problems(errors) = parse(json).err().ok_or("parsed")?;
     let found: Vec<_> = errors.iter().map(|error| error.kind.to_string()).collect();
     assert_eq!(
         found,
@@ -533,7 +544,7 @@ fn a_followed_relation_its_own_namespace_lacks_is_refused() -> TestResult {
 
 #[test]
 fn a_namespace_named_identity_is_refused() -> TestResult {
-    let errors = parse(r#"{ "identity": {} }"#).err().ok_or("parsed")?;
+    let Problems(errors) = parse(r#"{ "identity": {} }"#).err().ok_or("parsed")?;
     let [error] = errors.as_slice() else {
         return Err(format!("expected one error, got {errors:?}").into());
     };
@@ -569,8 +580,7 @@ fn references_ask_the_caller_about_other_namespaces() -> TestResult {
             },
             vec![],
         ),
-    ])
-    .map_err(listed)?;
+    ])?;
     let known = |namespace: &&str, relation: &&str| match *namespace {
         "group" => Some(*relation == "owner"),
         _ => None,
@@ -621,8 +631,7 @@ fn a_namespace_lists_the_namespaces_its_constraints_name_once() -> TestResult {
             ],
         ),
         ("b", This, vec![Constraint::Subjectset("folder", "owner")]),
-    ])
-    .map_err(listed)?;
+    ])?;
     assert_eq!(namespace.namespaces(), [&"folder", &"group"]);
     assert_eq!(namespace.names(), [&"a", &"member", &"b", &"owner"]);
     Ok(())
@@ -659,11 +668,9 @@ fn a_namespace_lists_the_namespaces_its_references_judge_once() -> TestResult {
             ]),
             vec![],
         ),
-    ])
-    .map_err(listed)?;
+    ])?;
     assert_eq!(namespace.judged(), [&"group", &"folder"]);
-    let plain = Namespace::new(vec![("owner", This, vec![Constraint::Resource("drive")])])
-        .map_err(listed)?;
+    let plain = Namespace::new(vec![("owner", This, vec![Constraint::Resource("drive")])])?;
     assert!(plain.judged().is_empty());
     Ok(())
 }
@@ -723,7 +730,7 @@ fn a_constraint_admits_only_its_kind_of_subject() -> TestResult {
 #[test]
 fn far_more_constraints_built_in_code_are_one_problem() -> TestResult {
     let constraints: Vec<_> = (0..100_000).map(Constraint::Resource).collect();
-    let problems = Namespace::new(vec![(0, This, constraints)])
+    let Problems(problems) = Namespace::new(vec![(0, This, constraints)])
         .err()
         .ok_or("built")?;
     assert_eq!(

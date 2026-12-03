@@ -16,16 +16,12 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const OWNER: RelationId = RelationId(0);
 const BANNED: RelationId = RelationId(1);
 
-fn listed<P: std::fmt::Debug>(problems: Vec<P>) -> String {
-    format!("{problems:?}")
-}
-
 fn declaring(relations: &[RelationId]) -> TestResult<Namespace> {
     let constraints = vec![Constraint::Identity];
     let relations = relations
         .iter()
         .map(|&relation| (relation, This, constraints.clone()));
-    Ok(Namespace::new(relations.collect()).map_err(listed)?)
+    Ok(Namespace::new(relations.collect())?)
 }
 
 #[test]
@@ -129,8 +125,7 @@ fn constraints_admit_by_relation_and_ignore_order() -> TestResult {
             vec![Constraint::Resource(folder), Constraint::Identity],
         ),
         (BANNED, Computed(OWNER), vec![]),
-    ])
-    .map_err(listed)?;
+    ])?;
     let constraints = Constraints::of(&namespace);
     let alice = Subject::Identity("alice".parse()?);
     let root = Subject::ResourceMember(Resource {

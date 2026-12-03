@@ -7,6 +7,7 @@ use std::sync::Arc;
 use sungma::{
     id::{NamespaceId, RelationId},
     namespace::{Constraint, Namespace, NamespaceError},
+    problems::Problems,
     revision::Revision,
     rewrite::Rewrite,
     version::Version,
@@ -193,7 +194,7 @@ impl World {
         }
         let checked = match Namespace::new(relations) {
             Ok(checked) => checked,
-            Err(problems) => {
+            Err(Problems(problems)) => {
                 let first = problems.into_iter().next();
                 return Ok(Err(first.ok_or("a refusal without a problem")?.error));
             }

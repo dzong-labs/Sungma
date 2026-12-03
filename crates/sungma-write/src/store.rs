@@ -16,6 +16,7 @@ use sungma::{
     graph::Fact,
     id::{NamespaceId, RelationId},
     namespace::{Namespace, Problem},
+    problems::Problems,
     revision::Revision,
     store::StoreError,
 };
@@ -110,8 +111,8 @@ pub enum NamespaceWriteError {
     /// The version names a relation another namespace's latest version
     /// doesn't declare, through a constraint `namespace#relation` or the
     /// relation a fact-to-subjectset follows. Each problem carries names.
-    #[error("{}", .0.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))]
-    References(Vec<Problem>),
+    #[error("{}", .0.joined("; "))]
+    References(Problems<Problem>),
     /// The write takes more rows than one write holds: a version that names
     /// more namespaces than one write can check.
     #[error("a write of {rows} rows is more than one write holds, {most}")]

@@ -40,6 +40,7 @@ use thiserror::Error;
 use crate::{
     graph::Subject,
     id::{NamespaceId, RelationId},
+    problems::Problems,
     rewrite::Rewrite,
 };
 
@@ -220,7 +221,7 @@ where
     /// search visits each relation and each computed edge once, and a
     /// cycle's shortest path is searched only within its own component.
     /// Sorting the problems found adds `p log p` for `p` problems.
-    pub fn new(relations: Vec<Declared<R, N>>) -> Result<Self, Vec<Problem>> {
+    pub fn new(relations: Vec<Declared<R, N>>) -> Result<Self, Problems<Problem>> {
         // Each relation at its first declaration; a later one is a problem.
         let mut index = HashMap::new();
         for (at, (relation, ..)) in relations.iter().enumerate() {
@@ -228,7 +229,7 @@ where
         }
         let problems = problems(&relations, &index);
         if !problems.is_empty() {
-            return Err(problems);
+            return Err(Problems(problems));
         }
         let relations = relations
             .into_iter()
@@ -793,10 +794,6 @@ mod tests {
 
     type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-    fn listed(problems: Vec<Problem>) -> String {
-        format!("{problems:?}")
-    }
-
     /// Relation `relation`, reading `this` and taking identities.
     fn stored(relation: i32) -> Declared<i32, &'static str> {
         (relation, This, vec![Constraint::Identity])
@@ -808,8 +805,7 @@ mod tests {
             (2, This, vec![Constraint::Subjectset("group", 1)]),
             (0, Computed(2), vec![]),
             stored(1),
-        ])
-        .map_err(listed)?;
+        ])?;
         let renamed = namespace.map(|relation| relation + 10, |namespace| namespace.len())?;
         let order: Vec<_> = renamed.relations().map(|(relation, _)| *relation).collect();
         assert_eq!(order, [12, 10, 11]);
@@ -833,8 +829,7 @@ mod tests {
                 vec![Constraint::Resource("a"), Constraint::Subjectset("a", 0)],
             ),
             (1, Computed(0), vec![]),
-        ])
-        .map_err(listed)?;
+        ])?;
         let (mut relations, mut namespaces) = (0, 0);
         let renamed = namespace.map(
             |_| {
@@ -860,7 +855,7 @@ mod tests {
 
     #[test]
     fn renaming_two_relations_alike_is_refused() -> TestResult {
-        let namespace = Namespace::new(vec![stored(0), stored(1)]).map_err(listed)?;
+        let namespace = Namespace::new(vec![stored(0), stored(1)])?;
         assert_eq!(
             namespace
                 .map(|_| 0, |namespace| *namespace)
@@ -873,8 +868,7 @@ mod tests {
 
     #[test]
     fn a_failed_rename_stops_at_its_error() -> TestResult {
-        let namespace =
-            Namespace::new(vec![(0, This, vec![Constraint::Resource("a")])]).map_err(listed)?;
+        let namespace = Namespace::new(vec![(0, This, vec![Constraint::Resource("a")])])?;
         let renamed = namespace.try_map(
             |relation| Ok(*relation),
             |_| Err::<i32, _>(NamespaceError::TooDeep),

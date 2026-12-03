@@ -15,7 +15,7 @@ use sungma::{
     id::{NamespaceId, RelationId},
     name::{Identity, ResourceId},
     name::{NamespaceName, RelationName},
-    namespace::{Constraint, Declared, Namespace, NamespaceError},
+    namespace::{Constraint, Namespace, NamespaceError},
     revision::Revision,
     rewrite::Rewrite::{self, Computed, FactTo, This},
     version::Version,
@@ -46,13 +46,6 @@ use crate::store::{
 
 pub type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-/// A namespace of `relations`, its problems as one error.
-pub(crate) fn namespace_of(
-    relations: Vec<Declared<RelationId, NamespaceId>>,
-) -> TestResult<Namespace> {
-    Namespace::new(relations).map_err(|problems| format!("{problems:?}").into())
-}
-
 /// One store's ports, empty when the store is made.
 pub trait Stores: Send + Sync + 'static {
     type Reader: FactReader + NamespaceReader + Send + Sync;
@@ -82,7 +75,7 @@ pub fn parse(
 ) -> Result<(NamespaceName, Namespace<RelationName, NamespaceName>), String> {
     namespace::parse(document)
         .map(|document| (document.namespace, document.relations))
-        .map_err(|errors| namespace::Refusal(errors).to_string())
+        .map_err(|refusal| refusal.joined("; "))
 }
 
 /// The write and Check contexts over one table `E` and sequence `S`.
@@ -263,7 +256,7 @@ fn declaring(id: NamespaceId, relations: &[RelationId]) -> TestResult<Namespace>
         .iter()
         .map(|&relation| (relation, This, constraints.clone()))
         .collect();
-    namespace_of(relations)
+    Ok(Namespace::new(relations)?)
 }
 
 fn person(name: &str) -> Subject {
@@ -486,7 +479,7 @@ pub async fn an_insert_its_relation_does_not_admit_stores_nothing<S: Stores>(
     stores: S,
 ) -> TestResult {
     create(&stores, GROUP, declaring(GROUP, &[MEMBER])?).await?;
-    let only_people = namespace_of(vec![
+    let only_people = Namespace::new(vec![
         (OWNER, This, vec![Constraint::Identity]),
         (MEMBER, This, vec![Constraint::Subjectset(GROUP, MEMBER)]),
         (BANNED, Computed(OWNER), vec![]),
@@ -541,14 +534,14 @@ pub async fn a_version_naming_a_relation_another_namespace_lacks_is_refused<S: S
     stores: S,
 ) -> TestResult {
     let members = |namespace| {
-        namespace_of(vec![(
+        Namespace::new(vec![(
             OWNER,
             This,
             vec![Constraint::Subjectset(namespace, MEMBER)],
         )])
     };
     let following = |namespace| {
-        namespace_of(vec![
+        Namespace::new(vec![
             (PARENT, This, vec![Constraint::Resource(namespace)]),
             (
                 INHERITED,
@@ -563,7 +556,7 @@ pub async fn a_version_naming_a_relation_another_namespace_lacks_is_refused<S: S
     let refused = |result: Result<Revision, NamespaceWriteError>, error: NamespaceError| {
         assert!(
             matches!(&result, Err(NamespaceWriteError::References(problems))
-                if matches!(problems.as_slice(), [problem] if problem.error == error)),
+                if matches!(problems.0.as_slice(), [problem] if problem.error == error)),
             "{result:?}"
         );
     };
@@ -618,7 +611,7 @@ pub async fn a_version_naming_a_relation_another_namespace_lacks_is_refused<S: S
         unfollowed(),
     );
     // A namespace that names itself is judged by the version being written.
-    let own = namespace_of(vec![
+    let own = Namespace::new(vec![
         (MEMBER, This, vec![Constraint::Identity]),
         (OWNER, This, vec![Constraint::Subjectset(DOC, MEMBER)]),
         (
@@ -645,7 +638,7 @@ fn taking(constraints: &[Constraint]) -> TestResult<Namespace> {
         .zip(10..)
         .map(|(constraints, relation)| (RelationId(relation), This, constraints.to_vec()))
         .collect();
-    namespace_of(relations)
+    Ok(Namespace::new(relations)?)
 }
 
 /// A version whose constraints name more namespaces' relations than one
@@ -1110,7 +1103,7 @@ fn file(relations: &[RelationId]) -> TestResult<Namespace> {
         .iter()
         .map(|&relation| (relation, rule(relation), constraints(relation)))
         .collect();
-    namespace_of(relations)
+    Ok(Namespace::new(relations)?)
 }
 
 /// Whether Alice, a member of `group:eng`, views `file:a` through the

@@ -55,7 +55,7 @@ fn parse(
 ) -> Result<(NamespaceName, Namespace<RelationName, NamespaceName>), String> {
     namespace::parse(document)
         .map(|document| (document.namespace, document.relations))
-        .map_err(|errors| namespace::Refusal(errors).to_string())
+        .map_err(|refusal| refusal.joined("; "))
 }
 
 async fn serve<E: ItemReader + Clone + Send + Sync + 'static>(table: E) -> Result<(), Failed> {
