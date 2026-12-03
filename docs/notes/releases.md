@@ -34,7 +34,7 @@ The `binary` job:
 1. Builds `sungma-check`, `sungma-read`, `sungma-write` and `sungma-author` with `scripts/release-build.sh`: locked dependencies, paths remapped, no build cache. It is the same build that `scripts/reproducible.sh` checks weekly, so anyone can rebuild the tagged commit and get the same bytes.
 2. Names each binary `<name>-x86_64-linux` and writes `SHA256SUMS`.
 3. Signs them all with a GitHub artifact attestation, and keeps the signed bundle as `sungma.intoto.jsonl`.
-4. Creates a draft release with the binaries, `SHA256SUMS` and the bundle, or adds them to a draft that already exists. It refuses a release that is already published.
+4. Creates a draft release with the binaries, `SHA256SUMS` and the bundle, or adds them to a draft that already exists. It refuses a release that already has them, or has been published.
 
 The `image` job:
 
@@ -57,4 +57,4 @@ The tag is signed separately, by the maintainer's own key, so `git tag -v` and G
 
 ## If a run fails
 
-Fix the cause, and either re-run the failed job, which replaces the draft's files, or delete the draft release and the tag, then tag again. A published release, or an image tag already in the registry, stays as it is; a fix ships as a new version.
+A version's files are signed once. If the `binary` job fails, delete any draft release it left, which is never public, then re-run the failed jobs. A re-run builds the tagged commit, `release.yml` included, so if the cause was in the repository, merge the fix, delete the draft release and the tag, and tag again. A published release, or an image tag already in the registry, stays as it is; a fix ships as a new version.
