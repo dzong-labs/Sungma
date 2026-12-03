@@ -1,55 +1,58 @@
 //! The cost of reading each clock, alone and contended, and of a wait that
 //! has nothing to wait for. Run with `cargo bench -p sungma-clock`.
 
-#![allow(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unreachable,
-    clippy::unwrap_used,
-    reason = "a test fails by panicking"
-)]
-
 use std::{
+    io,
     net::{SocketAddr, UdpSocket},
+    process::ExitCode,
     sync::OnceLock,
     thread,
 };
 
 use sungma::revision::Revision;
 use sungma_clock::{Clock, ClockFault, Reading};
-use sungma_clock::{ClockStatus, DevClock, ManualClock, NtpClock, Servers};
+use sungma_clock::{DevClock, ManualClock, NtpClock, Servers};
 
-fn main() {
+fn main() -> ExitCode {
     // Sync before timing starts, so no bench measures the network.
-    ntp();
+    if ntp().is_none() {
+        eprintln!("the NTP clock didn't sync");
+        return ExitCode::FAILURE;
+    }
     divan::main();
+    ExitCode::SUCCESS
 }
 
 /// A server in step with the system clock that answers every request.
-fn server() -> SocketAddr {
-    let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-    let address = socket.local_addr().unwrap();
-    thread::spawn(move || {
+fn server() -> io::Result<SocketAddr> {
+    let socket = UdpSocket::bind("127.0.0.1:0")?;
+    let address = socket.local_addr()?;
+    thread::spawn(move || -> io::Result<()> {
         loop {
             let mut request = [0; 48];
-            let (_, client) = socket.recv_from(&mut request).unwrap();
+            let (_, client) = socket.recv_from(&mut request)?;
+            let origin = &request[40..48];
             let mut reply = [0; 48];
             reply[0] = 0x24;
             reply[1] = 2;
             reply[8..12].copy_from_slice(&655u32.to_be_bytes());
-            for at in [24, 32, 40] {
-                reply[at..at + 8].copy_from_slice(&request[40..48]);
-            }
-            socket.send_to(&reply, client).unwrap();
+            reply[24..32].copy_from_slice(origin);
+            reply[32..40].copy_from_slice(origin);
+            reply[40..48].copy_from_slice(origin);
+            socket.send_to(&reply, client)?;
         }
     });
-    address
+    Ok(address)
 }
 
-fn ntp() -> &'static NtpClock {
-    static CLOCK: OnceLock<NtpClock> = OnceLock::new();
-    CLOCK.get_or_init(|| NtpClock::sync(Servers::new((0..3).map(|_| server()))).unwrap())
+fn ntp() -> Option<&'static NtpClock> {
+    static CLOCK: OnceLock<Option<NtpClock>> = OnceLock::new();
+    CLOCK
+        .get_or_init(|| {
+            let servers = (0..3).map(|_| server()).collect::<io::Result<Vec<_>>>();
+            NtpClock::sync(Servers::new(servers.ok()?)).ok()
+        })
+        .as_ref()
 }
 
 fn passed() -> Reading {
@@ -60,8 +63,10 @@ fn passed() -> Reading {
 }
 
 #[divan::bench(threads = [1, 2, 8, 32])]
-fn ntp_now() -> Result<Reading, ClockFault> {
-    ntp().now()
+fn ntp_now(bencher: divan::Bencher) {
+    if let Some(clock) = ntp() {
+        bencher.bench(|| clock.now());
+    }
 }
 
 #[divan::bench(threads = [1, 2, 8, 32])]
@@ -87,16 +92,18 @@ fn linux_now() -> Option<Result<Reading, ClockFault>> {
 }
 
 #[divan::bench]
-fn ntp_status() -> ClockStatus {
-    ntp().status()
+fn ntp_status(bencher: divan::Bencher) {
+    if let Some(clock) = ntp() {
+        bencher.bench(|| clock.status());
+    }
 }
 
 #[divan::bench]
 fn ntp_wait_on_a_passed_stamp(bencher: divan::Bencher) {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
-        .build()
-        .unwrap();
-    let clock = ntp();
-    bencher.bench_local(|| runtime.block_on(clock.wait(passed())));
+        .build();
+    if let (Ok(runtime), Some(clock)) = (runtime, ntp()) {
+        bencher.bench_local(|| runtime.block_on(clock.wait(passed())));
+    }
 }

@@ -21,7 +21,7 @@ Then send a pull request against `main`. Each pull request is squashed into one 
 CI's `passed` check must succeed. It runs these, and the hooks run most of them locally:
 
 - Formatting: `cargo fmt --all --check`.
-- Lints: `cargo clippy --workspace --all-targets --all-features` with warnings denied. The workspace denies `unsafe` and, in production code, `unwrap`, `expect`, `panic!`, indexing and their kin: failures are values. Tests and testkits may panic, since that is how a test fails. An exception in production code is an `#[expect]` with its reason. Every crate must inherit the workspace lints.
+- Lints: `cargo clippy --workspace --all-targets --all-features` with warnings denied. The workspace denies `unsafe`, `unwrap`, `expect`, `panic!`, indexing and their kin, in tests and testkits as well: failures are values. The fuzz targets, outside the workspace, fail by panicking, as libFuzzer expects. A test returns a `Result` and propagates with `?`, and fails through `assert!` and its kin. An exception is an `#[expect]` on the one item that needs it, with its reason, such as a test that checks recovery from a panic. Every crate must inherit the workspace lints.
 - Docs: `cargo doc --workspace --no-deps` with warnings denied.
 - Tests: `cargo test --workspace`, in the dev and release profiles, with DynamoDB Local.
 - Coverage: line coverage stays at or above 95%, measured with `cargo llvm-cov`.

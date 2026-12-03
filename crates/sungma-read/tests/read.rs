@@ -1,14 +1,5 @@
 //! The API's reads over rows the write context wrote, on the memory table.
 
-#![allow(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unreachable,
-    clippy::unwrap_used,
-    reason = "a test fails by panicking"
-)]
-
 use std::num::NonZeroU32;
 
 use sungma::{
@@ -33,6 +24,8 @@ use sungma_write::{
     service::NamespaceWriteService,
     store::{FactWrite, FactWriter, NamespaceWrite},
 };
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 type Print = fn(&NamespaceName, &Namespace<RelationName, NamespaceName>) -> Result<String, String>;
 
@@ -73,7 +66,12 @@ impl World {
 
     /// Writes `name` declaring each of `relations` as `this`, taking
     /// identities.
-    async fn namespace(&self, name: &str, relations: &[&str], write: Write) -> Revision {
+    async fn namespace(
+        &self,
+        name: &str,
+        relations: &[&str],
+        write: Write,
+    ) -> TestResult<Revision> {
         self.constrained(name, relations, &["identity"], write)
             .await
     }
@@ -86,25 +84,23 @@ impl World {
         relations: &[&str],
         constraints: &[&str],
         write: Write,
-    ) -> Revision {
+    ) -> TestResult<Revision> {
         let interner = LeasingInterner::new(
             NameRows::new(self.table, Consistency::Strong),
             NameRowWriter::new(self.table, self.table, self.sequence),
-            NonZeroU32::new(8).unwrap(),
+            NonZeroU32::new(8).ok_or("no lease")?,
         );
-        let relations = Namespace::new(
-            relations
-                .iter()
-                .map(|relation| {
-                    let constraints = constraints
-                        .iter()
-                        .map(|text| namespace::constraint(text).unwrap())
-                        .collect();
-                    (relation.parse().unwrap(), Rewrite::This, constraints)
-                })
-                .collect(),
-        )
-        .unwrap();
+        let relations = relations
+            .iter()
+            .map(|relation| {
+                let constraints = constraints
+                    .iter()
+                    .map(|text| namespace::constraint(text).map_err(|error| format!("{error:?}")))
+                    .collect::<Result<_, _>>()?;
+                Ok((relation.parse()?, Rewrite::This, constraints))
+            })
+            .collect::<TestResult<_>>()?;
+        let relations = Namespace::new(relations).map_err(|problems| format!("{problems:?}"))?;
         let write = match write {
             Write::Create => NamespaceWrite::Create(relations),
             Write::After(based_on) => NamespaceWrite::NewVersion {
@@ -113,32 +109,34 @@ impl World {
             },
             Write::Retire(based_on) => NamespaceWrite::Retire { based_on },
         };
-        NamespaceWriteService::new(&interner, &self.writer)
-            .write(&name.parse().unwrap(), write)
-            .await
-            .unwrap()
+        Ok(NamespaceWriteService::new(&interner, &self.writer)
+            .write(&name.parse()?, write)
+            .await?)
     }
 
-    async fn fact(&self, name: &FactName) -> Fact {
-        resolve::fact(&self.names(), name).await.unwrap()
+    async fn fact(&self, name: &FactName) -> TestResult<Fact> {
+        Ok(resolve::fact(&self.names(), name).await?)
     }
 
-    async fn add(&self, names: &[FactName]) -> Revision {
+    async fn add(&self, names: &[FactName]) -> TestResult<Revision> {
         let mut writes = Vec::new();
         for name in names {
-            writes.push(FactWrite::Insert(self.fact(name).await));
+            writes.push(FactWrite::Insert(self.fact(name).await?));
         }
-        self.writer.write(&writes).await.unwrap()
+        Ok(self.writer.write(&writes).await?)
     }
 
-    async fn read(&self, set: &str, subject: Option<SubjectName>) -> (Vec<String>, Revision) {
+    async fn read(
+        &self,
+        set: &str,
+        subject: Option<SubjectName>,
+    ) -> TestResult<(Vec<String>, Revision)> {
         let names = self.names();
         let read = FactReadService::new(&names, &self.table)
-            .read(&set.parse().unwrap(), subject.as_ref(), None)
-            .await
-            .unwrap();
+            .read(&set.parse()?, subject.as_ref(), None)
+            .await?;
         let facts = read.facts.iter().map(ToString::to_string).collect();
-        (facts, read.revision)
+        Ok((facts, read.revision))
     }
 }
 
@@ -148,36 +146,36 @@ enum Write {
     Retire(Revision),
 }
 
-fn fact(set: &str, subject: SubjectName) -> FactName {
-    FactName {
-        subjectset: set.parse::<SubjectsetName>().unwrap(),
+fn fact(set: &str, subject: SubjectName) -> TestResult<FactName> {
+    Ok(FactName {
+        subjectset: set.parse::<SubjectsetName>()?,
         subject,
-    }
+    })
 }
 
-fn person(name: &str) -> SubjectName {
-    SubjectName::Identity(name.parse().unwrap())
+fn person(name: &str) -> TestResult<SubjectName> {
+    Ok(SubjectName::Identity(name.parse()?))
 }
 
 #[tokio::test]
-async fn facts_read_back_in_subject_order_and_one_by_one() {
+async fn facts_read_back_in_subject_order_and_one_by_one() -> TestResult {
     let world = World::new();
-    world.namespace("group", &["member"], Write::Create).await;
+    world.namespace("group", &["member"], Write::Create).await?;
     let owners = ["identity", "group", "group#member"];
     world
         .constrained("file", &["owner"], &owners, Write::Create)
-        .await;
-    let eng = SubjectName::Subjectset("group:eng#member".parse().unwrap());
-    let member = SubjectName::Resource("group:eng".parse().unwrap());
+        .await?;
+    let eng = SubjectName::Subjectset("group:eng#member".parse()?);
+    let member = SubjectName::Resource("group:eng".parse()?);
     let written = world
         .add(&[
-            fact("file:a#owner", person("bob")),
-            fact("file:a#owner", member.clone()),
-            fact("file:a#owner", eng.clone()),
-            fact("file:a#owner", person("alice")),
+            fact("file:a#owner", person("bob")?)?,
+            fact("file:a#owner", member.clone())?,
+            fact("file:a#owner", eng.clone())?,
+            fact("file:a#owner", person("alice")?)?,
         ])
-        .await;
-    let (facts, revision) = world.read("file:a#owner", None).await;
+        .await?;
+    let (facts, revision) = world.read("file:a#owner", None).await?;
     assert_eq!(
         facts,
         [
@@ -189,85 +187,88 @@ async fn facts_read_back_in_subject_order_and_one_by_one() {
     );
     assert_eq!(revision, written);
     for (subject, found) in [
-        (person("bob"), vec!["file:a#owner@bob"]),
+        (person("bob")?, vec!["file:a#owner@bob"]),
         (eng, vec!["file:a#owner@group:eng#member"]),
-        (person("carol"), vec![]),
-        (SubjectName::Resource("user:x".parse().unwrap()), vec![]),
+        (person("carol")?, vec![]),
+        (SubjectName::Resource("user:x".parse()?), vec![]),
     ] {
-        assert_eq!(world.read("file:a#owner", Some(subject)).await.0, found);
+        assert_eq!(world.read("file:a#owner", Some(subject)).await?.0, found);
     }
     for set in ["user:a#owner", "file:a#editor", "file:b#owner"] {
-        assert!(world.read(set, None).await.0.is_empty(), "{set}");
+        assert!(world.read(set, None).await?.0.is_empty(), "{set}");
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_fact_under_a_dropped_relation_counts_for_nothing() {
+async fn a_fact_under_a_dropped_relation_counts_for_nothing() -> TestResult {
     let world = World::new();
     let first = world
         .namespace("file", &["owner", "banned"], Write::Create)
-        .await;
-    world.add(&[fact("file:a#banned", person("bob"))]).await;
+        .await?;
+    world.add(&[fact("file:a#banned", person("bob")?)?]).await?;
     let dropped = world
         .namespace("file", &["owner"], Write::After(first))
-        .await;
-    assert!(world.read("file:a#banned", None).await.0.is_empty());
+        .await?;
+    assert!(world.read("file:a#banned", None).await?.0.is_empty());
     let back = world
         .namespace("file", &["owner", "banned"], Write::After(dropped))
-        .await;
-    assert!(world.read("file:a#banned", None).await.0.is_empty());
-    world.add(&[fact("file:a#banned", person("bob"))]).await;
+        .await?;
+    assert!(world.read("file:a#banned", None).await?.0.is_empty());
+    world.add(&[fact("file:a#banned", person("bob")?)?]).await?;
     assert_eq!(
-        world.read("file:a#banned", None).await.0,
+        world.read("file:a#banned", None).await?.0,
         ["file:a#banned@bob"]
     );
-    world.namespace("file", &[], Write::Retire(back)).await;
-    assert!(world.read("file:a#banned", None).await.0.is_empty());
+    world.namespace("file", &[], Write::Retire(back)).await?;
+    assert!(world.read("file:a#banned", None).await?.0.is_empty());
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_namespace_reads_as_its_stored_document() {
+async fn a_namespace_reads_as_its_stored_document() -> TestResult {
     let world = World::new();
     let names = world.names();
     let service = NamespaceReadService::new(&names, &world.table);
-    let file = "file".parse().unwrap();
-    assert_eq!(service.read(&file, None).await.unwrap().version, None);
+    let file = "file".parse()?;
+    assert_eq!(service.read(&file, None).await?.version, None);
     let created = world
         .namespace("file", &["viewer", "owner"], Write::Create)
-        .await;
-    let read = service.read(&file, None).await.unwrap();
-    let version = read.version.unwrap();
+        .await?;
+    let read = service.read(&file, None).await?;
+    let version = read.version.ok_or("no version of file")?;
     assert_eq!(version.revision, created);
     assert_eq!(
         version.document,
         "{\n  \"file\": {\n    \"owner\": {\n      \"constraints\": [\"identity\"]\n    },\n    \"viewer\": {\n      \"constraints\": [\"identity\"]\n    }\n  }\n}\n"
     );
-    world.namespace("file", &[], Write::Retire(created)).await;
-    assert_eq!(service.read(&file, None).await.unwrap().version, None);
-    let never = "folder".parse().unwrap();
-    assert_eq!(service.read(&never, None).await.unwrap().version, None);
+    world.namespace("file", &[], Write::Retire(created)).await?;
+    assert_eq!(service.read(&file, None).await?.version, None);
+    let never = "folder".parse()?;
+    assert_eq!(service.read(&never, None).await?.version, None);
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_zookie_ahead_of_the_latest_revision_is_refused() {
+async fn a_zookie_ahead_of_the_latest_revision_is_refused() -> TestResult {
     let world = World::new();
-    let created = world.namespace("file", &["owner"], Write::Create).await;
+    let created = world.namespace("file", &["owner"], Write::Create).await?;
     let names = world.names();
     let ahead = Some(Revision(created.0 + 1));
     let facts = FactReadService::new(&names, &world.table)
-        .read(&"file:a#owner".parse().unwrap(), None, ahead)
+        .read(&"file:a#owner".parse()?, None, ahead)
         .await;
     assert!(matches!(facts, Err(ReadError::Ahead { .. })), "{facts:?}");
     let namespaces = NamespaceReadService::new(&names, &world.table)
-        .read(&"file".parse().unwrap(), ahead)
+        .read(&"file".parse()?, ahead)
         .await;
     assert!(
         matches!(namespaces, Err(ReadError::Ahead { .. })),
         "{namespaces:?}"
     );
     let at = NamespaceReadService::new(&names, &world.table)
-        .read(&"file".parse().unwrap(), Some(created))
-        .await
-        .unwrap();
+        .read(&"file".parse()?, Some(created))
+        .await?;
     assert_eq!(at.revision, created);
+    Ok(())
 }

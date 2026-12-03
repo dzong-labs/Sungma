@@ -8,15 +8,6 @@
 //! public NTS servers when none are. It refreshes every 64 seconds in the
 //! background.
 
-#![allow(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unreachable,
-    clippy::unwrap_used,
-    reason = "a test fails by panicking"
-)]
-
 use std::{env, error::Error, sync::Arc, time::Duration};
 
 use sungma_clock::{Clock, Reading};

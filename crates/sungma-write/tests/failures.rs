@@ -1,15 +1,6 @@
 //! Failures outside the caller's control: a store or a clock that fails
 //! is 502, and a write past Sungma's own limits is 500.
 
-#![allow(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unreachable,
-    clippy::unwrap_used,
-    reason = "a test fails by panicking"
-)]
-
 mod common;
 
 use std::{ops::Range, sync::Arc};
@@ -29,7 +20,7 @@ use sungma_table::{
 };
 use sungma_write::http::{AppState, router};
 
-use common::post;
+use common::{TestResult, message, post};
 
 /// A store that is down.
 #[derive(Clone, Copy)]
@@ -115,16 +106,14 @@ fn requests() -> Vec<(&'static str, Value)> {
 }
 
 #[tokio::test]
-async fn a_store_that_fails_is_a_bad_gateway() {
+async fn a_store_that_fails_is_a_bad_gateway() -> TestResult {
     let app = app(Down, Down, DevClock::default());
     for (path, body) in requests() {
-        let (status, reply) = post(&app, path, body.clone()).await;
+        let (status, reply) = post(&app, path, body.clone()).await?;
         assert_eq!(status, StatusCode::BAD_GATEWAY, "{path}: {body}");
-        assert!(
-            reply["error"].as_str().unwrap().contains("down"),
-            "{path}: {reply}"
-        );
+        assert!(message(&reply)?.contains("down"), "{path}: {reply}");
     }
+    Ok(())
 }
 
 /// A writer whose clock can't give a revision it trusts.
@@ -142,46 +131,47 @@ fn faulted() -> Router {
 }
 
 #[tokio::test]
-async fn a_clock_that_fails_is_a_bad_gateway() {
+async fn a_clock_that_fails_is_a_bad_gateway() -> TestResult {
     let app = faulted();
     let (status, reply) = post(
         &app,
         "/namespaces/write",
         json!({ "create": { "file": { "owner": { "constraints": ["identity"] } } } }),
     )
-    .await;
+    .await?;
     assert_eq!(status, StatusCode::BAD_GATEWAY, "{reply}");
-    assert!(
-        reply["error"].as_str().unwrap().contains("drifted"),
-        "{reply}"
-    );
+    assert!(message(&reply)?.contains("drifted"), "{reply}");
+    Ok(())
 }
 
 /// A body past the size limit is too large, not malformed.
 #[tokio::test]
-async fn a_body_past_the_limit_is_too_large() {
+async fn a_body_past_the_limit_is_too_large() -> TestResult {
     let app = memory();
     let big = format!(
         r#"{{ "add": [], "pad": "{}" }}"#,
         "x".repeat(3 * 1024 * 1024)
     );
-    let (status, _) = common::post_raw(&app, "/facts/write", &big, Some("application/json")).await;
+    let (status, _) =
+        common::post_raw(&app, "/facts/write", &big, Some("application/json")).await?;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    Ok(())
 }
 
 /// Running out of ids is Sungma's own limit, not the caller's mistake.
 #[tokio::test]
-async fn a_pool_with_no_ids_left_is_a_fault() {
+async fn a_pool_with_no_ids_left_is_a_fault() -> TestResult {
     let sequence = Arc::new(MemorySequence::new());
     // The relation pool's counter, run out.
     let relations = Key::new((3u8, 1u8), 0u8);
-    sequence.next(&relations, u64::MAX).await.unwrap();
+    sequence.next(&relations, u64::MAX).await?;
     let app = app(Arc::new(MemoryTable::new()), sequence, DevClock::default());
     let (status, reply) = post(
         &app,
         "/namespaces/write",
         json!({ "create": { "file": { "owner": { "constraints": ["identity"] } } } }),
     )
-    .await;
+    .await?;
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{reply}");
+    Ok(())
 }

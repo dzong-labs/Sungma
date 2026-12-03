@@ -1,15 +1,6 @@
 //! The tests every table passes, so a test of the memory table holds for
 //! DynamoDB too. Each takes a fresh, empty table.
 
-#![allow(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unreachable,
-    clippy::unwrap_used,
-    reason = "a test fails by panicking"
-)]
-
 use crate::{
     item::{Item, Value},
     key::{Key, encode},
@@ -21,6 +12,8 @@ use crate::{
 /// Every read, strong and eventual: an table that reads strongly when it's
 /// asked for eventual reads still passes.
 const READS: [Consistency; 2] = [Consistency::Strong, Consistency::Eventual];
+
+pub type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 fn item(n: u64) -> Item {
     Item::new().with("n", Value::Number(n))
@@ -34,45 +27,44 @@ async fn commit<E: ItemWriter>(table: &E, steps: Vec<Step>) -> Result<(), Commit
     table.commit(Work(steps)).await
 }
 
-async fn insert<E: ItemWriter>(table: &E, key: Key, item: Item) {
-    commit(table, vec![Step::Insert { key, item }])
-        .await
-        .unwrap();
+async fn insert<E: ItemWriter>(table: &E, key: Key, item: Item) -> TestResult {
+    Ok(commit(table, vec![Step::Insert { key, item }]).await?)
 }
 
 /// An inserted item reads back; a key never written reads as none.
-pub async fn an_item_reads_back<E: ItemReader + ItemWriter>(table: E) {
+pub async fn an_item_reads_back<E: ItemReader + ItemWriter>(table: E) -> TestResult {
     let stored = Item::new()
         .with("n", Value::Number(7))
         .with("t", Value::Text("seven".to_owned()))
         .with("f", Value::Flag(true))
         .with("m", Value::Map([("1".to_owned(), Value::Number(1))].into()));
-    insert(&table, key("p", 1), stored.clone()).await;
+    insert(&table, key("p", 1), stored.clone()).await?;
     for read in READS {
-        assert_eq!(
-            table.get(&key("p", 1), read).await.unwrap(),
-            Some(stored.clone())
-        );
-        assert_eq!(table.get(&key("p", 2), read).await.unwrap(), None);
-        assert_eq!(table.get(&key("q", 1), read).await.unwrap(), None);
+        assert_eq!(table.get(&key("p", 1), read).await?, Some(stored.clone()));
+        assert_eq!(table.get(&key("p", 2), read).await?, None);
+        assert_eq!(table.get(&key("q", 1), read).await?, None);
     }
+    Ok(())
 }
 
 /// A query takes its partition's items in sort key order, within its
 /// range, either way, up to its limit.
-pub async fn a_query_takes_a_run_of_one_partition<E: ItemReader + ItemWriter>(table: E) {
+pub async fn a_query_takes_a_run_of_one_partition<E: ItemReader + ItemWriter>(
+    table: E,
+) -> TestResult {
     for sort in [3, 1, 2, 10] {
-        insert(&table, key("p", sort), item(sort)).await;
+        insert(&table, key("p", sort), item(sort)).await?;
     }
-    insert(&table, key("pp", 0), item(0)).await;
-    insert(&table, key("o", 0), item(0)).await;
-    let numbers = |run: Vec<(Vec<u8>, Item)>| {
-        run.into_iter()
-            .map(|(sort, item)| {
-                assert_eq!(sort, encode(item.required_number("n").unwrap()));
-                item.required_number("n").unwrap()
-            })
-            .collect::<Vec<_>>()
+    insert(&table, key("pp", 0), item(0)).await?;
+    insert(&table, key("o", 0), item(0)).await?;
+    let numbers = |run: Vec<(Vec<u8>, Item)>| -> TestResult<Vec<u64>> {
+        let mut numbers = Vec::new();
+        for (sort, item) in run {
+            let n = item.required_number("n")?;
+            assert_eq!(sort, encode(n));
+            numbers.push(n);
+        }
+        Ok(numbers)
     };
     let partition = encode("p");
     let cases = [
@@ -109,22 +101,22 @@ pub async fn a_query_takes_a_run_of_one_partition<E: ItemReader + ItemWriter>(ta
             limit,
         };
         for read in READS {
-            let run = table.query(&query, read).await.unwrap();
-            assert_eq!(numbers(run), expected, "{range:?} {descending} {limit:?}");
+            let run = table.query(&query, read).await?;
+            assert_eq!(numbers(run)?, expected, "{range:?} {descending} {limit:?}");
         }
     }
     let empty = table
         .query(&Query::partition(encode("none")), Consistency::Strong)
-        .await
-        .unwrap();
+        .await?;
     assert!(empty.is_empty());
+    Ok(())
 }
 
 /// Each kind of step holds or refuses as it says, and a refused unit of
 /// work names every step that failed and writes nothing.
-pub async fn work_commits_whole_or_not_at_all<E: ItemReader + ItemWriter>(table: E) {
-    insert(&table, key("p", 1), item(1)).await;
-    insert(&table, key("p", 4), item(4)).await;
+pub async fn work_commits_whole_or_not_at_all<E: ItemReader + ItemWriter>(table: E) -> TestResult {
+    insert(&table, key("p", 1), item(1)).await?;
+    insert(&table, key("p", 4), item(4)).await?;
     let n = |n| Expect::Equals("n".to_owned(), Value::Number(n));
     let refused = commit(
         &table,
@@ -152,12 +144,9 @@ pub async fn work_commits_whole_or_not_at_all<E: ItemReader + ItemWriter>(table:
     )
     .await;
     assert_eq!(refused, Err(CommitError::Refused(vec![1, 2, 3])));
+    assert_eq!(table.get(&key("p", 2), Consistency::Strong).await?, None);
     assert_eq!(
-        table.get(&key("p", 2), Consistency::Strong).await.unwrap(),
-        None
-    );
-    assert_eq!(
-        table.get(&key("p", 1), Consistency::Strong).await.unwrap(),
+        table.get(&key("p", 1), Consistency::Strong).await?,
         Some(item(1))
     );
 
@@ -180,15 +169,13 @@ pub async fn work_commits_whole_or_not_at_all<E: ItemReader + ItemWriter>(table:
             Step::Absent { key: key("q", 1) },
         ],
     )
-    .await
-    .unwrap();
+    .await?;
     let updated = table
         .get(&key("p", 1), Consistency::Strong)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(updated.number("n").unwrap(), Some(5));
-    assert_eq!(updated.text("t").unwrap(), Some("x"));
+        .await?
+        .ok_or("no item")?;
+    assert_eq!(updated.number("n")?, Some(5));
+    assert_eq!(updated.text("t")?, Some("x"));
 
     // An update keeps the attributes it doesn't set.
     let flag = Item::new().with("f", Value::Flag(true));
@@ -201,15 +188,13 @@ pub async fn work_commits_whole_or_not_at_all<E: ItemReader + ItemWriter>(table:
             expect: vec![],
         }],
     )
-    .await
-    .unwrap();
+    .await?;
     let updated = table
         .get(&key("p", 1), Consistency::Strong)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(updated.number("n").unwrap(), Some(5));
-    assert!(updated.flag("f").unwrap());
+        .await?
+        .ok_or("no item")?;
+    assert_eq!(updated.number("n")?, Some(5));
+    assert!(updated.flag("f")?);
 
     // An update removes the attributes it names, and one that changes
     // nothing only checks.
@@ -223,14 +208,12 @@ pub async fn work_commits_whole_or_not_at_all<E: ItemReader + ItemWriter>(table:
                 expect: vec![n(5)],
             }],
         )
-        .await
-        .unwrap();
+        .await?;
     }
     let updated = table
         .get(&key("p", 1), Consistency::Strong)
-        .await
-        .unwrap()
-        .unwrap();
+        .await?
+        .ok_or("no item")?;
     assert_eq!(updated, item(5));
 
     let checked = commit(
@@ -248,11 +231,12 @@ pub async fn work_commits_whole_or_not_at_all<E: ItemReader + ItemWriter>(table:
     )
     .await;
     assert_eq!(checked, Err(CommitError::Refused(vec![1])));
+    Ok(())
 }
 
 /// Work past the most steps, or with two steps on one key, is refused
 /// before anything is written.
-pub async fn unwritable_work_is_refused<E: ItemReader + ItemWriter>(table: E) {
+pub async fn unwritable_work_is_refused<E: ItemReader + ItemWriter>(table: E) -> TestResult {
     let most = table.max_steps() as u64;
     let steps = |count: u64| {
         (0..count)
@@ -267,11 +251,8 @@ pub async fn unwritable_work_is_refused<E: ItemReader + ItemWriter>(table: E) {
         matches!(refused, Err(CommitError::Unwritable(_))),
         "{refused:?}"
     );
-    assert_eq!(
-        table.get(&key("p", 0), Consistency::Strong).await.unwrap(),
-        None
-    );
-    commit(&table, steps(most)).await.unwrap();
+    assert_eq!(table.get(&key("p", 0), Consistency::Strong).await?, None);
+    commit(&table, steps(most)).await?;
 
     let twice = commit(
         &table,
@@ -288,15 +269,15 @@ pub async fn unwritable_work_is_refused<E: ItemReader + ItemWriter>(table: E) {
         matches!(twice, Err(CommitError::Unwritable(_))),
         "{twice:?}"
     );
-    assert_eq!(
-        table.get(&key("q", 0), Consistency::Strong).await.unwrap(),
-        None
-    );
+    assert_eq!(table.get(&key("q", 0), Consistency::Strong).await?, None);
+    Ok(())
 }
 
 /// The key attributes are the table's own: an item that names one is
 /// refused before anything is written.
-pub async fn an_item_naming_a_key_attribute_is_refused<E: ItemReader + ItemWriter>(table: E) {
+pub async fn an_item_naming_a_key_attribute_is_refused<E: ItemReader + ItemWriter>(
+    table: E,
+) -> TestResult {
     for name in ["pk", "sk"] {
         let named = Item::new().with(name, Value::Number(1));
         let steps = [
@@ -329,22 +310,21 @@ pub async fn an_item_naming_a_key_attribute_is_refused<E: ItemReader + ItemWrite
             );
         }
     }
-    assert_eq!(
-        table.get(&key("p", 1), Consistency::Strong).await.unwrap(),
-        None
-    );
+    assert_eq!(table.get(&key("p", 1), Consistency::Strong).await?, None);
+    Ok(())
 }
 
 /// A sequence hands out each number once, from 0, per counter.
-pub async fn a_sequence_hands_out_each_number_once<E: Sequence>(table: E) {
+pub async fn a_sequence_hands_out_each_number_once<E: Sequence>(table: E) -> TestResult {
     let a = key("seq", 0);
     let b = key("seq", 1);
-    assert_eq!(table.next(&a, 3).await.unwrap(), 0..3);
-    assert_eq!(table.next(&a, 2).await.unwrap(), 3..5);
-    assert_eq!(table.next(&b, 1).await.unwrap(), 0..1);
-    assert_eq!(table.next(&a, 0).await.unwrap(), 5..5);
-    assert_eq!(table.next(&a, u64::MAX).await.unwrap(), 5..u64::MAX);
-    assert_eq!(table.next(&a, 1).await.unwrap(), u64::MAX..u64::MAX);
+    assert_eq!(table.next(&a, 3).await?, 0..3);
+    assert_eq!(table.next(&a, 2).await?, 3..5);
+    assert_eq!(table.next(&b, 1).await?, 0..1);
+    assert_eq!(table.next(&a, 0).await?, 5..5);
+    assert_eq!(table.next(&a, u64::MAX).await?, 5..u64::MAX);
+    assert_eq!(table.next(&a, 1).await?, u64::MAX..u64::MAX);
+    Ok(())
 }
 
 /// Runs every test, each on an table `fresh` makes, and the sequence test
@@ -353,33 +333,33 @@ pub async fn a_sequence_hands_out_each_number_once<E: Sequence>(table: E) {
 macro_rules! table_tests {
     ($fresh:expr, $sequence:expr) => {
         #[tokio::test]
-        async fn an_item_reads_back() {
-            $crate::testkit::an_item_reads_back($fresh).await;
+        async fn an_item_reads_back() -> $crate::testkit::TestResult {
+            $crate::testkit::an_item_reads_back($fresh).await
         }
 
         #[tokio::test]
-        async fn a_query_takes_a_run_of_one_partition() {
-            $crate::testkit::a_query_takes_a_run_of_one_partition($fresh).await;
+        async fn a_query_takes_a_run_of_one_partition() -> $crate::testkit::TestResult {
+            $crate::testkit::a_query_takes_a_run_of_one_partition($fresh).await
         }
 
         #[tokio::test]
-        async fn work_commits_whole_or_not_at_all() {
-            $crate::testkit::work_commits_whole_or_not_at_all($fresh).await;
+        async fn work_commits_whole_or_not_at_all() -> $crate::testkit::TestResult {
+            $crate::testkit::work_commits_whole_or_not_at_all($fresh).await
         }
 
         #[tokio::test]
-        async fn unwritable_work_is_refused() {
-            $crate::testkit::unwritable_work_is_refused($fresh).await;
+        async fn unwritable_work_is_refused() -> $crate::testkit::TestResult {
+            $crate::testkit::unwritable_work_is_refused($fresh).await
         }
 
         #[tokio::test]
-        async fn an_item_naming_a_key_attribute_is_refused() {
-            $crate::testkit::an_item_naming_a_key_attribute_is_refused($fresh).await;
+        async fn an_item_naming_a_key_attribute_is_refused() -> $crate::testkit::TestResult {
+            $crate::testkit::an_item_naming_a_key_attribute_is_refused($fresh).await
         }
 
         #[tokio::test]
-        async fn a_sequence_hands_out_each_number_once() {
-            $crate::testkit::a_sequence_hands_out_each_number_once($sequence).await;
+        async fn a_sequence_hands_out_each_number_once() -> $crate::testkit::TestResult {
+            $crate::testkit::a_sequence_hands_out_each_number_once($sequence).await
         }
     };
 }

@@ -180,6 +180,10 @@ mod tests {
         assert_eq!(c.started(), 2);
     }
 
+    #[expect(
+        clippy::panic,
+        reason = "a refresh task that panics is what is under test"
+    )]
     async fn fail() -> (u32, Option<u64>) {
         panic!("the refresh task fails")
     }

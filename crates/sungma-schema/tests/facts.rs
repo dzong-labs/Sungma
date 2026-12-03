@@ -1,14 +1,5 @@
 //! Fact rows: keys sort as reads need, and read back.
 
-#![allow(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unreachable,
-    clippy::unwrap_used,
-    reason = "a test fails by panicking"
-)]
-
 use sungma::{
     graph::{Resource, Subject, Subjectset},
     id::{NamespaceId, RelationId},
@@ -24,6 +15,8 @@ use sungma_table::{
     read::Consistency,
     write::{ItemWriter, Work},
 };
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 fn set(namespace: u32, id: &str, relation: u32) -> Subjectset {
     Subjectset {
@@ -64,9 +57,10 @@ fn subject_keys_sort_as_subjects_do() {
 }
 
 #[test]
-fn a_fact_s_spans_sort_by_revision_after_its_pointer() {
+fn a_fact_s_spans_sort_by_revision_after_its_pointer() -> TestResult {
     let at = set(0, "readme", 2);
-    let of = &subjects()[0];
+    let subjects = subjects();
+    let of = subjects.first().ok_or("no subjects")?;
     let mut keys = vec![
         span(&at, of, Revision(256)),
         span(&at, of, Revision(1)),
@@ -81,14 +75,15 @@ fn a_fact_s_spans_sort_by_revision_after_its_pointer() {
             span(&at, of, Revision(256))
         ]
     );
+    Ok(())
 }
 
 #[test]
-fn rows_read_back() {
+fn rows_read_back() -> TestResult {
     let at = set(0, "readme", 2);
     for of in subjects() {
         let key = span(&at, &of, Revision(42));
-        let read = row(&key.sort, &written(42).with("retired", Value::Number(50))).unwrap();
+        let read = row(&key.sort, &written(42).with("retired", Value::Number(50)))?;
         assert_eq!(
             read,
             Row::Span {
@@ -99,7 +94,7 @@ fn rows_read_back() {
         );
         let key = pointer(&at, &of);
         let open = Item::new().with("open", Value::Number(42));
-        let read = row(&key.sort, &open).unwrap();
+        let read = row(&key.sort, &open)?;
         assert_eq!(
             read,
             Row::Pointer {
@@ -108,18 +103,23 @@ fn rows_read_back() {
             }
         );
     }
+    Ok(())
 }
 
 #[test]
-fn a_row_sungma_did_not_write_is_refused() {
+fn a_row_sungma_did_not_write_is_refused() -> TestResult {
     let at = set(0, "readme", 2);
-    let of = &subjects()[0];
+    let subjects = subjects();
+    let of = subjects.first().ok_or("no subjects")?;
     let span_key = span(&at, of, Revision(1)).sort;
     for (sort, item) in [
         (vec![], Item::new()),
         (vec![9, 0], Item::new()),
         ([span_key.clone(), vec![0]].concat(), written(1)),
-        (span_key[..span_key.len() - 1].to_vec(), written(1)),
+        (
+            span_key.split_last().ok_or("an empty key")?.1.to_vec(),
+            written(1),
+        ),
         (span_key.clone(), Item::new()),
         (span_key.clone(), written(2)),
         (
@@ -130,6 +130,7 @@ fn a_row_sungma_did_not_write_is_refused() {
     ] {
         assert!(row(&sort, &item).is_err(), "{sort:?} {item:?}");
     }
+    Ok(())
 }
 
 #[test]
@@ -162,36 +163,38 @@ fn a_span_covers_from_its_writing_until_its_retirement() {
 
 const READ: Consistency = Consistency::Strong;
 
-async fn read_rows(table: &MemoryTable, set: &Subjectset, of: Rows<'_>) -> Vec<Row> {
-    facts::rows(table, set, of, READ).await.unwrap()
+async fn read_rows(table: &MemoryTable, set: &Subjectset, of: Rows<'_>) -> TestResult<Vec<Row>> {
+    Ok(facts::rows(table, set, of, READ).await?)
 }
 
 /// A fact's steps write rows that read back under its subjectset, and
 /// nowhere else.
 #[tokio::test]
-async fn a_fact_s_rows_read_back_under_its_subjectset() {
+async fn a_fact_s_rows_read_back_under_its_subjectset() -> TestResult {
     let table = MemoryTable::new();
     let (at, other) = (set(0, "readme", 2), set(0, "readme", 3));
     let subjects = subjects();
-    let (alice, nested) = (&subjects[0], &subjects[3]);
+    let [alice, _, _, nested, ..] = subjects.as_slice() else {
+        return Err("too few subjects".into());
+    };
     let read = facts::read_pointer(&table, &at, alice, READ).await;
-    assert_eq!(read.unwrap(), None);
+    assert_eq!(read?, None);
     let opened = vec![
         span_opened(&at, alice, Revision(3)),
         pointer_moved(&at, alice, None, Some(Revision(3))),
         span_opened(&at, nested, Revision(3)),
         pointer_moved(&at, nested, None, Some(Revision(3))),
     ];
-    table.commit(Work(opened)).await.unwrap();
+    table.commit(Work(opened)).await?;
     let read = facts::read_pointer(&table, &at, alice, READ).await;
-    assert_eq!(read.unwrap(), Some(Some(Revision(3))));
+    assert_eq!(read?, Some(Some(Revision(3))));
     let closed = vec![
         span_closed(&at, alice, Revision(3), Revision(6)),
         pointer_moved(&at, alice, Some(Some(Revision(3))), None),
     ];
-    table.commit(Work(closed)).await.unwrap();
+    table.commit(Work(closed)).await?;
     let read = facts::read_pointer(&table, &at, alice, READ).await;
-    assert_eq!(read.unwrap(), Some(None));
+    assert_eq!(read?, Some(None));
     let alice_rows = vec![
         Row::Pointer {
             subject: alice.clone(),
@@ -214,13 +217,17 @@ async fn a_fact_s_rows_read_back_under_its_subjectset() {
             retired: None,
         },
     ];
-    assert_eq!(read_rows(&table, &at, Rows::Of(alice)).await, alice_rows);
-    assert_eq!(read_rows(&table, &at, Rows::Subjectsets).await, nested_rows);
+    assert_eq!(read_rows(&table, &at, Rows::Of(alice)).await?, alice_rows);
     assert_eq!(
-        read_rows(&table, &at, Rows::All).await,
+        read_rows(&table, &at, Rows::Subjectsets).await?,
+        nested_rows
+    );
+    assert_eq!(
+        read_rows(&table, &at, Rows::All).await?,
         [alice_rows, nested_rows].concat()
     );
-    assert!(read_rows(&table, &other, Rows::All).await.is_empty());
+    assert!(read_rows(&table, &other, Rows::All).await?.is_empty());
     let read = facts::read_pointer(&table, &other, alice, READ).await;
-    assert_eq!(read.unwrap(), None);
+    assert_eq!(read?, None);
+    Ok(())
 }

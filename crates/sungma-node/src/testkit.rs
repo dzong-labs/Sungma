@@ -2,15 +2,6 @@
 //! documents, declaring a relation from a rewrite and constraints written
 //! with names, and looking names up.
 
-#![allow(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unreachable,
-    clippy::unwrap_used,
-    reason = "a test fails by panicking"
-)]
-
 use std::sync::Arc;
 
 use sungma::{
@@ -33,6 +24,8 @@ use sungma_write::{
 use crate::{CheckReader, Names, Node, SeedError};
 
 type Memory = Arc<MemoryTable>;
+
+pub type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// A node on an empty memory table.
 pub struct World {
@@ -73,8 +66,8 @@ impl World {
     }
 
     /// The name's id in `pool`, minted if it's new there.
-    pub async fn intern(&self, pool: Pool, name: &str) -> u32 {
-        self.node.interner().intern(pool, name).await.unwrap()
+    pub async fn intern(&self, pool: Pool, name: &str) -> TestResult<u32> {
+        Ok(self.node.interner().intern(pool, name).await?)
     }
 
     /// Adds the facts in a fact document, in one write; an empty document
@@ -95,22 +88,21 @@ impl World {
         self.node.seed(documents, "[]").await
     }
 
-    pub async fn head(&self) -> Revision {
-        self.store().head().await.unwrap()
+    pub async fn head(&self) -> TestResult<Revision> {
+        Ok(self.store().head().await?)
     }
 
     /// The namespace's version at the head, `None` when it has none.
-    pub async fn latest(&self, namespace: NamespaceId) -> Option<Arc<Version>> {
-        let head = self.head().await;
-        self.store().version(namespace, head).await.unwrap()
+    pub async fn latest(&self, namespace: NamespaceId) -> TestResult<Option<Arc<Version>>> {
+        let head = self.head().await?;
+        Ok(self.store().version(namespace, head).await?)
     }
 
     /// Declares `relation` in `namespace` with a rewrite that names its
     /// relations and constraints as a document writes them, keeping the
     /// namespace's other relations, as a new version. The namespace is
-    /// checked whole, and refused with its first problem, which names
-    /// relations by id. A constraint that isn't one panics, as a test's
-    /// mistake.
+    /// checked whole, and a refusal fails the test, as does a constraint
+    /// that isn't one.
     ///
     /// Each call stores a new version, so a relation it adds gets the
     /// version's revision as its epoch, and facts seeded under it before
@@ -121,14 +113,28 @@ impl World {
         relation: &str,
         rewrite: Rewrite<&str>,
         constraints: &[&str],
-    ) -> Result<(), NamespaceError> {
-        let namespace = NamespaceId(self.intern(Pool::Namespaces, namespace).await);
-        let relation = RelationId(self.intern(Pool::Relations, relation).await);
+    ) -> TestResult {
+        Ok(self
+            .try_declare(namespace, relation, rewrite, constraints)
+            .await??)
+    }
+
+    /// As [`World::declare`], but a refused namespace is the inner error,
+    /// its first problem, which names relations by id.
+    pub async fn try_declare(
+        &self,
+        namespace: &str,
+        relation: &str,
+        rewrite: Rewrite<&str>,
+        constraints: &[&str],
+    ) -> TestResult<Result<(), NamespaceError>> {
+        let namespace = NamespaceId(self.intern(Pool::Namespaces, namespace).await?);
+        let relation = RelationId(self.intern(Pool::Relations, relation).await?);
         let mut names = Vec::new();
         rewrite.visit(&mut |name| names.push(*name));
         let mut ids = Vec::new();
         for name in names {
-            ids.push((name, RelationId(self.intern(Pool::Relations, name).await)));
+            ids.push((name, RelationId(self.intern(Pool::Relations, name).await?)));
         }
         let rewrite = rewrite.map(&mut |name| {
             ids.iter()
@@ -138,14 +144,14 @@ impl World {
         });
         let mut interned = Vec::new();
         for text in constraints {
-            interned.push(match constraint(text).expect("a constraint") {
+            interned.push(match constraint(text)? {
                 Constraint::Identity => Constraint::Identity,
                 Constraint::Resource(name) => Constraint::Resource(NamespaceId(
-                    self.intern(Pool::Namespaces, name.as_str()).await,
+                    self.intern(Pool::Namespaces, name.as_str()).await?,
                 )),
                 Constraint::Subjectset(name, set) => Constraint::Subjectset(
-                    NamespaceId(self.intern(Pool::Namespaces, name.as_str()).await),
-                    RelationId(self.intern(Pool::Relations, set.as_str()).await),
+                    NamespaceId(self.intern(Pool::Namespaces, name.as_str()).await?),
+                    RelationId(self.intern(Pool::Relations, set.as_str()).await?),
                 ),
             });
         }
@@ -156,10 +162,10 @@ impl World {
     /// Writes a version of `namespace` that no longer declares `relation`,
     /// keeping its other relations. A namespace a fact-to-subjectset was
     /// checked against can drop the relation it follows this way.
-    pub async fn undeclare(&self, namespace: &str, relation: &str) -> Result<(), NamespaceError> {
-        let namespace = NamespaceId(self.intern(Pool::Namespaces, namespace).await);
-        let relation = RelationId(self.intern(Pool::Relations, relation).await);
-        self.redeclare(namespace, relation, None).await
+    pub async fn undeclare(&self, namespace: &str, relation: &str) -> TestResult {
+        let namespace = NamespaceId(self.intern(Pool::Namespaces, namespace).await?);
+        let relation = RelationId(self.intern(Pool::Relations, relation).await?);
+        Ok(self.redeclare(namespace, relation, None).await??)
     }
 
     /// Writes `namespace`'s next version: its relations but `relation`,
@@ -169,8 +175,8 @@ impl World {
         namespace: NamespaceId,
         relation: RelationId,
         declared: Option<(Rewrite, Vec<Constraint>)>,
-    ) -> Result<(), NamespaceError> {
-        let current = self.latest(namespace).await;
+    ) -> TestResult<Result<(), NamespaceError>> {
+        let current = self.latest(namespace).await?;
         let mut relations: Vec<_> = current
             .iter()
             .flat_map(|current| {
@@ -185,7 +191,13 @@ impl World {
         if let Some((rewrite, constraints)) = declared {
             relations.push((relation, rewrite, constraints));
         }
-        let checked = Namespace::new(relations).map_err(|mut problems| problems.remove(0).error)?;
+        let checked = match Namespace::new(relations) {
+            Ok(checked) => checked,
+            Err(problems) => {
+                let first = problems.into_iter().next();
+                return Ok(Err(first.ok_or("a refusal without a problem")?.error));
+            }
+        };
         let write = match current {
             Some(current) => NamespaceWrite::NewVersion {
                 based_on: current.revision(),
@@ -193,11 +205,7 @@ impl World {
             },
             None => NamespaceWrite::Create(checked),
         };
-        self.node
-            .writer()
-            .write_namespace(namespace, write)
-            .await
-            .unwrap();
-        Ok(())
+        self.node.writer().write_namespace(namespace, write).await?;
+        Ok(Ok(()))
     }
 }

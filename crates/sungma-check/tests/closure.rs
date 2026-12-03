@@ -1,14 +1,5 @@
 //! Contains and Expand against the namespaces in [`common`].
 
-#![allow(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unreachable,
-    clippy::unwrap_used,
-    reason = "a test fails by panicking"
-)]
-
 mod world;
 
 use std::{
@@ -34,32 +25,30 @@ use sungma_check::{
 };
 use sungma_names::store::Pool;
 use sungma_write::store::{NamespaceWrite, NamespaceWriter};
-use world::{World, head, identity, subjectset, world};
+use sungma_write::testkit::fail;
+use world::{TestResult, World, head, identity, known, world};
 
 /// Retires `namespace`'s latest version.
-async fn retire(world: &World, namespace: &str) {
-    let id = NamespaceId(world.intern(Pool::Namespaces, namespace).await);
-    let based_on = world.latest(id).await.unwrap().revision();
+async fn retire(world: &World, namespace: &str) -> TestResult {
+    let id = NamespaceId(world.intern(Pool::Namespaces, namespace).await?);
+    let based_on = world.latest(id).await?.ok_or("no version")?.revision();
     let retire = NamespaceWrite::Retire { based_on };
-    world
-        .node()
-        .writer()
-        .write_namespace(id, retire)
-        .await
-        .unwrap();
+    world.node().writer().write_namespace(id, retire).await?;
+    Ok(())
 }
 
-/// Whether an identity is in the closure of `namespace:id#relation` at `revision`.
-async fn check_at(
+/// Whether an identity is in the closure of `namespace:id#relation` at
+/// `revision`, or the closure's error.
+async fn outcome_at(
     world: &World,
     set: &str,
     who: &str,
     revision: Revision,
-) -> Result<bool, ClosureError> {
-    let Some(set) = subjectset(world, set).await else {
-        return Ok(false);
+) -> TestResult<Result<bool, ClosureError>> {
+    let Some(set) = world::subjectset(world, set).await? else {
+        return Ok(Ok(false));
     };
-    let subject = identity(who);
+    let subject = identity(who)?;
     agree(
         &Closure::new(world.store(), world.store(), &set, revision),
         subject,
@@ -72,119 +61,90 @@ async fn check_at(
 async fn agree<T: NamespaceReader + Sync, F: FactReader + Sync>(
     closure: &Closure<'_, T, F>,
     subject: Subject,
-) -> Result<bool, ClosureError> {
+) -> TestResult<Result<bool, ClosureError>> {
     let fast = closure.contains(&subject).await;
     let decided = closure.decide(subject).await;
     match (&fast, &decided) {
         (Ok(fast), Ok(decided)) => assert_eq!(*fast, decided.outcome.is_allowed()),
         (Err(_), Err(_)) => {}
-        _ => panic!("contains {fast:?} and decide {decided:?} disagree"),
+        _ => return Err(format!("contains {fast:?} and decide {decided:?} disagree").into()),
     }
-    fast
+    Ok(fast)
+}
+
+async fn check_at(world: &World, set: &str, who: &str, revision: Revision) -> TestResult<bool> {
+    Ok(outcome_at(world, set, who, revision).await??)
 }
 
 /// [`check_at`] the latest revision.
-async fn check(world: &World, set: &str, who: &str) -> Result<bool, ClosureError> {
-    check_at(world, set, who, head(world).await).await
+async fn check(world: &World, set: &str, who: &str) -> TestResult<bool> {
+    check_at(world, set, who, head(world).await?).await
 }
 
 #[tokio::test]
-async fn owner_is_editor_and_viewer() {
-    let world = world().await;
-    assert!(
-        check(&world, "file:design.md#editor", "carol")
-            .await
-            .unwrap()
-    );
-    assert!(
-        check(&world, "file:design.md#viewer", "carol")
-            .await
-            .unwrap()
-    );
+async fn owner_is_editor_and_viewer() -> TestResult {
+    let world = world().await?;
+    assert!(check(&world, "file:design.md#editor", "carol").await?);
+    assert!(check(&world, "file:design.md#viewer", "carol").await?);
+    Ok(())
 }
 
 #[tokio::test]
-async fn group_member_views_through_parent_chain() {
-    let world = world().await;
-    assert!(check(&world, "folder:root#viewer", "alice").await.unwrap());
-    assert!(check(&world, "folder:specs#viewer", "alice").await.unwrap());
-    assert!(
-        check(&world, "file:design.md#viewer", "alice")
-            .await
-            .unwrap()
-    );
+async fn group_member_views_through_parent_chain() -> TestResult {
+    let world = world().await?;
+    assert!(check(&world, "folder:root#viewer", "alice").await?);
+    assert!(check(&world, "folder:specs#viewer", "alice").await?);
+    assert!(check(&world, "file:design.md#viewer", "alice").await?);
+    Ok(())
 }
 
 #[tokio::test]
-async fn fact_to_subjectset_follows_the_resource_of_a_stored_subjectset() {
-    let world = world().await;
-    assert!(
-        check(&world, "file:notes.md#viewer", "alice")
-            .await
-            .unwrap()
-    );
-    assert!(
-        !check(&world, "file:notes.md#viewer", "frank")
-            .await
-            .unwrap()
-    );
+async fn fact_to_subjectset_follows_the_resource_of_a_stored_subjectset() -> TestResult {
+    let world = world().await?;
+    assert!(check(&world, "file:notes.md#viewer", "alice").await?);
+    assert!(!check(&world, "file:notes.md#viewer", "frank").await?);
+    Ok(())
 }
 
 #[tokio::test]
-async fn banned_is_excluded() {
-    let world = world().await;
-    assert!(check(&world, "folder:specs#viewer", "bob").await.unwrap());
-    assert!(!check(&world, "file:design.md#viewer", "bob").await.unwrap());
+async fn banned_is_excluded() -> TestResult {
+    let world = world().await?;
+    assert!(check(&world, "folder:specs#viewer", "bob").await?);
+    assert!(!check(&world, "file:design.md#viewer", "bob").await?);
+    Ok(())
 }
 
 #[tokio::test]
-async fn ban_on_a_folder_cuts_off_everything_below_it() {
-    let world = world().await;
-    assert!(check(&world, "folder:root#viewer", "erin").await.unwrap());
-    assert!(!check(&world, "folder:specs#viewer", "erin").await.unwrap());
-    assert!(
-        !check(&world, "file:design.md#viewer", "erin")
-            .await
-            .unwrap()
-    );
+async fn ban_on_a_folder_cuts_off_everything_below_it() -> TestResult {
+    let world = world().await?;
+    assert!(check(&world, "folder:root#viewer", "erin").await?);
+    assert!(!check(&world, "folder:specs#viewer", "erin").await?);
+    assert!(!check(&world, "file:design.md#viewer", "erin").await?);
+    Ok(())
 }
 
 #[tokio::test]
-async fn auditor_must_also_be_viewer() {
-    let world = world().await;
-    assert!(
-        check(&world, "file:design.md#auditor", "alice")
-            .await
-            .unwrap()
-    );
-    assert!(
-        !check(&world, "file:design.md#auditor", "dave")
-            .await
-            .unwrap()
-    );
+async fn auditor_must_also_be_viewer() -> TestResult {
+    let world = world().await?;
+    assert!(check(&world, "file:design.md#auditor", "alice").await?);
+    assert!(!check(&world, "file:design.md#auditor", "dave").await?);
+    Ok(())
 }
 
 #[tokio::test]
-async fn unknown_names_are_denied() {
-    let world = world().await;
-    assert!(
-        !check(&world, "file:design.md#viewer", "mallory")
-            .await
-            .unwrap()
-    );
-    assert!(
-        !check(&world, "file:nowhere.md#viewer", "alice")
-            .await
-            .unwrap()
-    );
+async fn unknown_names_are_denied() -> TestResult {
+    let world = world().await?;
+    assert!(!check(&world, "file:design.md#viewer", "mallory").await?);
+    assert!(!check(&world, "file:nowhere.md#viewer", "alice").await?);
+    Ok(())
 }
 
 /// The docs world plus cycles of stored subjectsets. `ring_a` and `ring_b`
 /// contain each other and nobody else. `cyc_a` and `cyc_b` contain each
 /// other, and `cyc_a` also reaches alice through `cyc_c`; `cyc_b` is
 /// interned first, so the cyclic nested set is read before `cyc_c`.
-async fn ringed_world() -> World {
-    let world = world().await;
+async fn ringed_world() -> TestResult<World> {
+    let world = world().await?;
     let facts = r#"[
         { "namespace": "group", "resource": "ring_a", "relation": "member", "subject": { "namespace": "group", "resource": "ring_b", "relation": "member" } },
         { "namespace": "group", "resource": "ring_b", "relation": "member", "subject": { "namespace": "group", "resource": "ring_a", "relation": "member" } },
@@ -197,48 +157,52 @@ async fn ringed_world() -> World {
         { "namespace": "file", "resource": "ring.md", "relation": "viewer", "subject": { "namespace": "group", "resource": "ring_a", "relation": "member" } },
         { "namespace": "file", "resource": "ring.md", "relation": "owner", "subject": { "identity": "alice" } }
     ]"#;
-    world.load_facts(facts).await.unwrap();
-    world
+    world.load_facts(facts).await?;
+    Ok(world)
 }
 
 #[tokio::test]
-async fn a_cycle_of_parents_denies_a_non_member() {
-    let world = world().await;
-    let result = check(&world, "folder:loop_a#viewer", "alice").await;
-    assert!(!result.unwrap());
+async fn a_cycle_of_parents_denies_a_non_member() -> TestResult {
+    let world = world().await?;
+    assert!(!check(&world, "folder:loop_a#viewer", "alice").await?);
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_cycle_of_subjectsets_denies_a_non_member() {
-    let world = ringed_world().await;
-    assert!(!check(&world, "group:ring_a#member", "alice").await.unwrap());
-    assert!(!check(&world, "group:cyc_a#member", "bob").await.unwrap());
+async fn a_cycle_of_subjectsets_denies_a_non_member() -> TestResult {
+    let world = ringed_world().await?;
+    assert!(!check(&world, "group:ring_a#member", "alice").await?);
+    assert!(!check(&world, "group:cyc_a#member", "bob").await?);
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_cyclic_nested_set_does_not_hide_a_later_one() {
-    let world = ringed_world().await;
-    assert!(check(&world, "group:cyc_a#member", "alice").await.unwrap());
-    assert!(check(&world, "group:cyc_b#member", "alice").await.unwrap());
+async fn a_cyclic_nested_set_does_not_hide_a_later_one() -> TestResult {
+    let world = ringed_world().await?;
+    assert!(check(&world, "group:cyc_a#member", "alice").await?);
+    assert!(check(&world, "group:cyc_b#member", "alice").await?);
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_cyclic_union_operand_does_not_hide_a_later_one() {
-    let world = ringed_world().await;
+async fn a_cyclic_union_operand_does_not_hide_a_later_one() -> TestResult {
+    let world = ringed_world().await?;
     // this cycles through ring_a; editor grants through owner.
-    assert!(check(&world, "file:ring.md#viewer", "alice").await.unwrap());
+    assert!(check(&world, "file:ring.md#viewer", "alice").await?);
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_cycle_under_an_exclusion_excludes_nobody() {
-    let world = ringed_world().await;
-    assert!(check(&world, "folder:open#viewer", "alice").await.unwrap());
+async fn a_cycle_under_an_exclusion_excludes_nobody() -> TestResult {
+    let world = ringed_world().await?;
+    assert!(check(&world, "folder:open#viewer", "alice").await?);
+    Ok(())
 }
 
 /// Checks `group:g0#member` down a chain of `length` subjectsets, with
 /// `more` facts loaded after the chain.
-async fn chain(length: usize, more: &[&str]) -> Result<bool, ClosureError> {
-    let world = world().await;
+async fn chain(length: usize, more: &[&str]) -> TestResult<Result<bool, ClosureError>> {
+    let world = world().await?;
     let mut facts: Vec<String> = (1..length)
         .map(|i| {
             format!(
@@ -251,97 +215,82 @@ async fn chain(length: usize, more: &[&str]) -> Result<bool, ClosureError> {
     // A unit of work holds 100 rows and each new fact takes two.
     for facts in facts.chunks(40) {
         let facts = format!("[{}]", facts.join(","));
-        world.load_facts(&facts).await.unwrap();
+        world.load_facts(&facts).await?;
     }
-    check(&world, "group:g0#member", "alice").await
+    outcome_at(&world, "group:g0#member", "alice", head(&world).await?).await
 }
 
 #[tokio::test]
-async fn a_chain_may_be_max_depth_long() {
-    assert!(!chain(MAX_DEPTH, &[]).await.unwrap());
+async fn a_chain_may_be_max_depth_long() -> TestResult {
+    assert!(!chain(MAX_DEPTH, &[]).await??);
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_longer_chain_exceeds_depth() {
-    let result = chain(MAX_DEPTH + 1, &[]).await;
+async fn a_longer_chain_exceeds_depth() -> TestResult {
+    let result = chain(MAX_DEPTH + 1, &[]).await?;
     assert!(matches!(
         result,
         Err(ClosureError::DepthExceeded(MAX_DEPTH))
     ));
+    Ok(())
 }
 
 #[tokio::test]
-async fn passing_the_depth_limit_ends_the_check() {
+async fn passing_the_depth_limit_ends_the_check() -> TestResult {
     // g1 is interned before `holds`, so the chain is walked first, and
     // `holds` would find alice after it.
     let holds = [
         r#"{ "namespace": "group", "resource": "g0", "relation": "member", "subject": { "namespace": "group", "resource": "holds", "relation": "member" } }"#,
         r#"{ "namespace": "group", "resource": "holds", "relation": "member", "subject": { "identity": "alice" } }"#,
     ];
-    let result = chain(MAX_DEPTH + 1, &holds).await;
+    let result = chain(MAX_DEPTH + 1, &holds).await?;
     assert!(matches!(
         result,
         Err(ClosureError::DepthExceeded(MAX_DEPTH))
     ));
-    assert!(chain(MAX_DEPTH, &holds).await.unwrap());
+    assert!(chain(MAX_DEPTH, &holds).await??);
+    Ok(())
 }
 
 /// A namespace a parent may name, checked to declare `viewer` when `file`
 /// was written, can lose it later: a namespace write checks only its own
 /// references.
 #[tokio::test]
-async fn late_bound_relation_missing_on_target_is_empty() {
-    let world = world().await;
+async fn late_bound_relation_missing_on_target_is_empty() -> TestResult {
+    let world = world().await?;
     world
         .declare("group", "viewer", This, &["identity"])
-        .await
-        .unwrap();
+        .await?;
     let parents = ["folder", "folder#owner", "group", "identity"];
-    world
-        .declare("file", "parent", This, &parents)
-        .await
-        .unwrap();
+    world.declare("file", "parent", This, &parents).await?;
     let facts = r#"[
         { "namespace": "file", "resource": "stray.md", "relation": "parent", "subject": { "namespace": "group", "resource": "eng" } },
         { "namespace": "group", "resource": "eng", "relation": "viewer", "subject": { "identity": "alice" } }
     ]"#;
-    world.load_facts(facts).await.unwrap();
-    assert!(
-        check(&world, "file:stray.md#viewer", "alice")
-            .await
-            .unwrap()
-    );
+    world.load_facts(facts).await?;
+    assert!(check(&world, "file:stray.md#viewer", "alice").await?);
     // `group` drops `viewer`, keeping `member`, which `folder` names.
-    world.undeclare("group", "viewer").await.unwrap();
-    assert!(
-        !check(&world, "file:stray.md#viewer", "alice")
-            .await
-            .unwrap()
-    );
+    world.undeclare("group", "viewer").await?;
+    assert!(!check(&world, "file:stray.md#viewer", "alice").await?);
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_parent_of_an_undeclared_namespace_is_empty() {
-    let world = world().await;
+async fn a_parent_of_an_undeclared_namespace_is_empty() -> TestResult {
+    let world = world().await?;
     // `ghost` declares `viewer` when the parent fact is written, then is
     // retired, so no version declares anything.
     world
         .declare("ghost", "viewer", This, &["identity"])
-        .await
-        .unwrap();
+        .await?;
     let parents = ["folder", "folder#owner", "ghost", "identity"];
-    world
-        .declare("file", "parent", This, &parents)
-        .await
-        .unwrap();
+    world.declare("file", "parent", This, &parents).await?;
     let fact = r#"[{ "namespace": "file", "resource": "haunted.md", "relation": "parent", "subject": { "namespace": "ghost", "resource": "attic" } }]"#;
-    world.load_facts(fact).await.unwrap();
-    retire(&world, "ghost").await;
-    assert!(
-        !check(&world, "file:haunted.md#viewer", "alice")
-            .await
-            .unwrap()
-    );
+    world.load_facts(fact).await?;
+    retire(&world, "ghost").await?;
+    assert!(!check(&world, "file:haunted.md#viewer", "alice").await?);
+    Ok(())
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -411,21 +360,25 @@ fn permute<T>(items: &mut [T], seed: &mut u64) {
 
 /// `rewrite` with the operands of each union and intersection permuted by
 /// `seed`. An exclusion's sides keep their places.
-fn shuffled(rewrite: &Rewrite, seed: &mut u64) -> Rewrite {
+fn shuffled(rewrite: &Rewrite, seed: &mut u64) -> Result<Rewrite, StoreError> {
     let mut operands = |operands: &[Rewrite]| {
-        let mut operands: Vec<Rewrite> = operands.iter().map(|op| shuffled(op, seed)).collect();
+        let mut operands = operands
+            .iter()
+            .map(|op| shuffled(op, seed))
+            .collect::<Result<Vec<_>, _>>()?;
         permute(&mut operands, seed);
-        NonEmpty::new(operands).expect("a permutation keeps every operand")
+        NonEmpty::new(operands)
+            .ok_or_else(|| StoreError("a permutation lost its operands".to_owned()))
     };
-    match rewrite {
-        Union(ops) => Union(operands(ops)),
-        Intersection(ops) => Intersection(operands(ops)),
+    Ok(match rewrite {
+        Union(ops) => Union(operands(ops)?),
+        Intersection(ops) => Intersection(operands(ops)?),
         Exclusion(base, excluded) => Exclusion(
-            Box::new(shuffled(base, seed)),
-            Box::new(shuffled(excluded, seed)),
+            Box::new(shuffled(base, seed)?),
+            Box::new(shuffled(excluded, seed)?),
         ),
         leaf => leaf.clone(),
-    }
+    })
 }
 
 impl NamespaceReader for Probe<'_> {
@@ -443,7 +396,7 @@ impl NamespaceReader for Probe<'_> {
         }
         let version = self.world.store().version(namespace, revision).await?;
         Ok(match (self.shuffle, version) {
-            (Some(seed), Some(version)) => Some(reordered(&version, namespace, seed)),
+            (Some(seed), Some(version)) => Some(reordered(&version, namespace, seed)?),
             (_, version) => version,
         })
     }
@@ -454,23 +407,30 @@ impl NamespaceReader for Probe<'_> {
 /// every fact under a relation it declares counts. That matches the
 /// version only where every fact was written after its relation's epoch,
 /// as in the worlds the shuffling probe reads.
-fn reordered(version: &Version, namespace: NamespaceId, seed: u64) -> Arc<Version> {
+fn reordered(
+    version: &Version,
+    namespace: NamespaceId,
+    seed: u64,
+) -> Result<Arc<Version>, StoreError> {
     let relations = version
         .namespace()
         .relations()
         .map(|(relation, rewrite)| {
             let mut seed = seed_for(seed, (namespace, *relation));
             let constraints = version.namespace().constraints(relation).to_vec();
-            (*relation, shuffled(rewrite, &mut seed), constraints)
+            Ok((*relation, shuffled(rewrite, &mut seed)?, constraints))
         })
-        .collect();
-    let namespace: Namespace = Namespace::new(relations).unwrap();
+        .collect::<Result<_, StoreError>>()?;
+    let namespace = Namespace::new(relations)
+        .map_err(|problems| StoreError(format!("a reordered namespace: {problems:?}")))?;
     let declared: Vec<_> = namespace
         .relations()
         .map(|(relation, _)| *relation)
         .collect();
     let epochs = Epochs::following(None, declared, Revision(0));
-    Arc::new(Version::stored(namespace, Revision(0), epochs).unwrap())
+    let version = Version::stored(namespace, Revision(0), epochs)
+        .map_err(|error| StoreError(format!("a reordered version: {error:?}")))?;
+    Ok(Arc::new(version))
 }
 
 impl FactReader for Probe<'_> {
@@ -518,13 +478,13 @@ async fn failing<'a>(
     checked: &'a Subjectset,
     failed: &str,
     read: Read,
-) -> Closure<'a, Probe<'a>, Probe<'a>> {
-    let set = subjectset(world, failed).await.unwrap();
+) -> TestResult<Closure<'a, Probe<'a>, Probe<'a>>> {
+    let set = known(world, failed).await?;
     let store = store.insert(Probe {
         failures: vec![(set, read)],
         ..Probe::new(world)
     });
-    Closure::new(store, store, checked, head(world).await)
+    Ok(Closure::new(store, store, checked, head(world).await?))
 }
 
 /// Checks `who` against `checked` with `read` of `failed` failing.
@@ -534,17 +494,17 @@ async fn check_failing(
     who: &str,
     failed: &str,
     read: Read,
-) -> Result<bool, ClosureError> {
-    let who = identity(who);
-    let checked = subjectset(world, checked).await.unwrap();
+) -> TestResult<Result<bool, ClosureError>> {
+    let who = identity(who)?;
+    let checked = known(world, checked).await?;
     let mut store = None;
-    let closure = failing(world, &mut store, &checked, failed, read).await;
+    let closure = failing(world, &mut store, &checked, failed, read).await?;
     agree(&closure, who).await
 }
 
 #[tokio::test]
-async fn a_store_error_that_nothing_outweighs_fails_the_check() {
-    let world = world().await;
+async fn a_store_error_that_nothing_outweighs_fails_the_check() -> TestResult {
+    let world = world().await?;
     let cases = [
         // Every viewer operand is false or failed.
         (
@@ -582,23 +542,24 @@ async fn a_store_error_that_nothing_outweighs_fails_the_check() {
         ),
     ];
     for (checked, who, failed, read) in cases {
-        let result = check_failing(&world, checked, who, failed, read).await;
+        let result = check_failing(&world, checked, who, failed, read).await?;
         assert!(
             matches!(result, Err(ClosureError::Store(_))),
             "{checked} for {who} failing on {failed}: {result:?}"
         );
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn an_operand_that_settles_the_check_outweighs_a_store_error() {
-    let world = world().await;
+async fn an_operand_that_settles_the_check_outweighs_a_store_error() -> TestResult {
+    let world = world().await?;
     let facts = r#"[
         { "namespace": "file", "resource": "twin.md", "relation": "parent", "subject": { "namespace": "folder", "resource": "specs" } },
         { "namespace": "file", "resource": "twin.md", "relation": "parent", "subject": { "namespace": "folder", "resource": "shared" } },
         { "namespace": "folder", "resource": "shared", "relation": "viewer", "subject": { "identity": "alice" } }
     ]"#;
-    world.load_facts(facts).await.unwrap();
+    world.load_facts(facts).await?;
     let cases = [
         // A union's later operand holds: alice views through the parent.
         (
@@ -649,25 +610,25 @@ async fn an_operand_that_settles_the_check_outweighs_a_store_error() {
         ),
     ];
     for (checked, who, failed, read, expected) in cases {
-        let result = check_failing(&world, checked, who, failed, read).await;
+        let result = check_failing(&world, checked, who, failed, read).await?;
         assert_eq!(
             result.ok(),
             Some(expected),
             "{checked} for {who} failing on {failed}"
         );
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_store_error_anywhere_in_the_tree_fails_expand() {
-    let world = world().await;
+async fn a_store_error_anywhere_in_the_tree_fails_expand() -> TestResult {
+    let world = world().await?;
     // The docs namespaces exclude only computed subjectsets, which expand
     // leaves as references without a read.
     let unowned = Exclusion(Box::new(Computed("owner")), Box::new(This));
     world
         .declare("file", "unowned", unowned, &["identity"])
-        .await
-        .unwrap();
+        .await?;
     let cases = [
         (
             "file:design.md#viewer",
@@ -696,109 +657,105 @@ async fn a_store_error_anywhere_in_the_tree_fails_expand() {
         ),
     ];
     for (checked, failed, read) in cases {
-        let checked_set = subjectset(&world, checked).await.unwrap();
+        let checked_set = known(&world, checked).await?;
         let mut store = None;
-        let closure = failing(&world, &mut store, &checked_set, failed, read).await;
+        let closure = failing(&world, &mut store, &checked_set, failed, read).await?;
         assert!(
             matches!(closure.expand().await, Err(ClosureError::Store(_))),
             "{checked} failing on {failed}"
         );
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn expand_of_an_undeclared_relation_is_none() {
-    let world = world().await;
-    let viewer = subjectset(&world, "group:eng#viewer").await.unwrap();
-    let expansion = Closure::new(world.store(), world.store(), &viewer, head(&world).await)
+async fn expand_of_an_undeclared_relation_is_none() -> TestResult {
+    let world = world().await?;
+    let viewer = known(&world, "group:eng#viewer").await?;
+    let expansion = Closure::new(world.store(), world.store(), &viewer, head(&world).await?)
         .expand()
-        .await
-        .unwrap();
+        .await?;
     assert_eq!(expansion, None);
+    Ok(())
 }
 
 #[tokio::test]
-async fn expand_keeps_an_intersection() {
-    let world = world().await;
-    let auditor = subjectset(&world, "file:design.md#auditor").await.unwrap();
-    let expansion = Closure::new(world.store(), world.store(), &auditor, head(&world).await)
+async fn expand_keeps_an_intersection() -> TestResult {
+    let world = world().await?;
+    let auditor = known(&world, "file:design.md#auditor").await?;
+    let expansion = Closure::new(world.store(), world.store(), &auditor, head(&world).await?)
         .expand()
-        .await
-        .unwrap();
-    let alice = identity("alice");
-    let dave = identity("dave");
-    let viewer = subjectset(&world, "file:design.md#viewer").await.unwrap();
+        .await?;
+    let alice = identity("alice")?;
+    let dave = identity("dave")?;
+    let viewer = known(&world, "file:design.md#viewer").await?;
     let expected = Expansion::Intersection(vec![
         Expansion::Subjects(vec![alice, dave]),
         Expansion::Reference(viewer),
     ]);
     assert_eq!(expansion, Some(expected));
+    Ok(())
 }
 
 #[tokio::test]
-async fn facts_written_after_the_revision_are_not_visible() {
-    let world = world().await;
-    let before = head(&world).await;
+async fn facts_written_after_the_revision_are_not_visible() -> TestResult {
+    let world = world().await?;
+    let before = head(&world).await?;
     let fact = r#"[{ "namespace": "file", "resource": "design.md", "relation": "viewer", "subject": { "identity": "zed" } }]"#;
-    world.load_facts(fact).await.unwrap();
-    assert!(
-        !check_at(&world, "file:design.md#viewer", "zed", before)
-            .await
-            .unwrap()
-    );
-    assert!(check(&world, "file:design.md#viewer", "zed").await.unwrap());
+    world.load_facts(fact).await?;
+    assert!(!check_at(&world, "file:design.md#viewer", "zed", before).await?);
+    assert!(check(&world, "file:design.md#viewer", "zed").await?);
+    Ok(())
 }
 
 #[tokio::test]
-async fn expand_leaves_referenced_subjectsets_as_leaves() {
-    let world = world().await;
-    let set = |text| subjectset(&world, text);
-    let viewer = set("file:design.md#viewer").await.unwrap();
-    let expansion = Closure::new(world.store(), world.store(), &viewer, head(&world).await)
+async fn expand_leaves_referenced_subjectsets_as_leaves() -> TestResult {
+    let world = world().await?;
+    let set = |text| known(&world, text);
+    let viewer = set("file:design.md#viewer").await?;
+    let expansion = Closure::new(world.store(), world.store(), &viewer, head(&world).await?)
         .expand()
-        .await
-        .unwrap()
-        .unwrap();
+        .await?
+        .ok_or("no expansion")?;
     let expected = Expansion::Exclusion(
         Box::new(Expansion::Union(vec![
             Expansion::Subjects(vec![]),
-            Expansion::Reference(set("file:design.md#editor").await.unwrap()),
+            Expansion::Reference(set("file:design.md#editor").await?),
             Expansion::Union(vec![Expansion::Reference(
-                set("folder:specs#viewer").await.unwrap(),
+                set("folder:specs#viewer").await?,
             )]),
         ])),
-        Box::new(Expansion::Reference(
-            set("file:design.md#banned").await.unwrap(),
-        )),
+        Box::new(Expansion::Reference(set("file:design.md#banned").await?)),
     );
     assert_eq!(expansion, expected);
+    Ok(())
 }
 
 #[tokio::test]
-async fn expand_lists_direct_subjects_including_subjectsets() {
-    let world = world().await;
-    let root_viewer = subjectset(&world, "folder:root#viewer").await.unwrap();
+async fn expand_lists_direct_subjects_including_subjectsets() -> TestResult {
+    let world = world().await?;
+    let root_viewer = known(&world, "folder:root#viewer").await?;
     let expansion = Closure::new(
         world.store(),
         world.store(),
         &root_viewer,
-        head(&world).await,
+        head(&world).await?,
     )
     .expand()
-    .await
-    .unwrap();
+    .await?;
     let Some(Expansion::Exclusion(base, _)) = expansion else {
-        panic!("viewer is an exclusion");
+        return Err(format!("viewer is an exclusion, not {expansion:?}").into());
     };
     let Expansion::Union(operands) = *base else {
-        panic!("its base is a union");
+        return Err(format!("its base is a union, not {base:?}").into());
     };
-    let eng = subjectset(&world, "group:eng#member").await.unwrap();
-    let erin = identity("erin");
+    let eng = known(&world, "group:eng#member").await?;
+    let erin = identity("erin")?;
     assert_eq!(
-        operands[0],
-        Expansion::Subjects(vec![erin, Subject::Subjectset(eng)])
+        operands.first(),
+        Some(&Expansion::Subjects(vec![erin, Subject::Subjectset(eng)]))
     );
+    Ok(())
 }
 
 const FILES: [&str; 2] = ["f0", "f1"];
@@ -877,19 +834,21 @@ fn candidate_failures() -> Vec<(String, Read)> {
 }
 
 /// The docs world plus `facts`.
-async fn random_world(facts: &[String]) -> World {
-    let world = world().await;
+async fn random_world(facts: &[String]) -> TestResult<World> {
+    let world = world().await?;
     let facts = format!("[{}]", facts.join(","));
-    world.load_facts(&facts).await.unwrap();
-    world
+    world.load_facts(&facts).await?;
+    Ok(world)
 }
 
 /// The verdict, `None` when the check fails.
-async fn verdict(probe: &Probe<'_>, set: &Subjectset, who: &Subject) -> Option<bool> {
-    let revision = head(probe.world).await;
-    agree(&Closure::new(probe, probe, set, revision), who.clone())
-        .await
-        .ok()
+async fn verdict(probe: &Probe<'_>, set: &Subjectset, who: &Subject) -> TestResult<Option<bool>> {
+    let revision = head(probe.world).await?;
+    Ok(
+        agree(&Closure::new(probe, probe, set, revision), who.clone())
+            .await?
+            .ok(),
+    )
 }
 
 async fn errors_follow_kleene_logic(
@@ -897,10 +856,10 @@ async fn errors_follow_kleene_logic(
     failures: Vec<(String, Read)>,
     seed: u64,
 ) -> Result<(), TestCaseError> {
-    let world = random_world(&facts).await;
+    let world = random_world(&facts).await.map_err(fail)?;
     let mut failed = Vec::new();
     for (set, read) in failures {
-        failed.push((subjectset(&world, &set).await.unwrap(), read));
+        failed.push((known(&world, &set).await.map_err(fail)?, read));
     }
     let plain = Probe::new(&world);
     let shuffled = Probe {
@@ -917,19 +876,19 @@ async fn errors_follow_kleene_logic(
         ..Probe::new(&world)
     };
     for name in random_sets() {
-        let set = subjectset(&world, &name).await.unwrap();
+        let set = known(&world, &name).await.map_err(fail)?;
         for who in PEOPLE {
-            let subject = identity(who);
-            let expected = verdict(&plain, &set, &subject).await;
+            let subject = identity(who).map_err(fail)?;
+            let expected = verdict(&plain, &set, &subject).await.map_err(fail)?;
             prop_assert!(expected.is_some(), "{name} for {who}");
-            let reordered = verdict(&shuffled, &set, &subject).await;
+            let reordered = verdict(&shuffled, &set, &subject).await.map_err(fail)?;
             prop_assert_eq!(reordered, expected, "{} for {} shuffled", name, who);
             // An error makes a verdict unknown, never wrong.
-            let failed = verdict(&failing, &set, &subject).await;
+            let failed = verdict(&failing, &set, &subject).await.map_err(fail)?;
             if failed.is_some() {
                 prop_assert_eq!(failed, expected, "{} for {} failing", name, who);
             }
-            let both = verdict(&both, &set, &subject).await;
+            let both = verdict(&both, &set, &subject).await.map_err(fail)?;
             prop_assert_eq!(both, failed, "{} for {} failing, shuffled", name, who);
         }
     }
@@ -946,7 +905,7 @@ proptest! {
         failures in subsequence(candidate_failures(), 0..=4),
         seed in any::<u64>(),
     ) {
-        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread().build()?;
         runtime.block_on(errors_follow_kleene_logic(facts, failures, seed))?;
     }
 }

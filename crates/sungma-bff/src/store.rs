@@ -96,6 +96,8 @@ mod tests {
 
     use super::*;
 
+    type TestResult<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
     fn guarded() -> Guarded<MemoryStore> {
         Guarded {
             inner: MemoryStore::default(),
@@ -125,38 +127,44 @@ mod tests {
         }
     }
 
-    async fn stored_access(store: &Guarded<MemoryStore>) -> String {
-        let stored = store.load(&Id(1)).await.unwrap().unwrap();
-        stored.data[SIGNED_IN]["tokens"]["access"]
-            .as_str()
-            .unwrap()
-            .to_owned()
+    async fn stored_access(store: &Guarded<MemoryStore>) -> TestResult<String> {
+        let stored = store.load(&Id(1)).await?.ok_or("no stored session")?;
+        Ok(stored
+            .data
+            .get(SIGNED_IN)
+            .and_then(|signed_in| signed_in.pointer("/tokens/access"))
+            .and_then(serde_json::Value::as_str)
+            .ok_or("no stored access token")?
+            .to_owned())
     }
 
     #[tokio::test]
-    async fn a_save_of_older_tokens_keeps_the_stored_ones() {
+    async fn a_save_of_older_tokens_keeps_the_stored_ones() -> TestResult {
         let store = guarded();
-        store.save(&record("new", 1)).await.unwrap();
-        store.save(&record("old", 0)).await.unwrap();
-        assert_eq!(stored_access(&store).await, "new");
+        store.save(&record("new", 1)).await?;
+        store.save(&record("old", 0)).await?;
+        assert_eq!(stored_access(&store).await?, "new");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_save_of_tokens_as_new_as_the_stored_ones_replaces_them() {
+    async fn a_save_of_tokens_as_new_as_the_stored_ones_replaces_them() -> TestResult {
         let store = guarded();
-        store.save(&record("first", 1)).await.unwrap();
-        store.save(&record("second", 1)).await.unwrap();
-        assert_eq!(stored_access(&store).await, "second");
-        store.save(&record("third", 2)).await.unwrap();
-        assert_eq!(stored_access(&store).await, "third");
+        store.save(&record("first", 1)).await?;
+        store.save(&record("second", 1)).await?;
+        assert_eq!(stored_access(&store).await?, "second");
+        store.save(&record("third", 2)).await?;
+        assert_eq!(stored_access(&store).await?, "third");
+        Ok(())
     }
 
     #[tokio::test]
-    async fn a_save_for_a_signed_out_session_is_dropped() {
+    async fn a_save_for_a_signed_out_session_is_dropped() -> TestResult {
         let store = guarded();
         store.signed_out.add(Id(1).to_string(), 0);
-        store.save(&record("new", 0)).await.unwrap();
-        assert!(store.load(&Id(1)).await.unwrap().is_none());
+        store.save(&record("new", 0)).await?;
+        assert!(store.load(&Id(1)).await?.is_none());
+        Ok(())
     }
 
     #[test]

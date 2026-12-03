@@ -80,7 +80,7 @@ Before 1.0, a minor release can change the documents or the API; only the latest
 
 `rust-toolchain.toml` installs the stable toolchain with clippy, rustfmt and rust-analyzer. Enable the hooks once per clone. Before each commit they check formatting, lints, docs and tests; before each push, coverage, the dependency audit and `cargo deny`, as CI does. The push checks need `cargo-llvm-cov`, `cargo-audit` and `cargo-deny`. Mutation testing of a branch's changes runs in CI only.
 
-`deny.toml` allows crates only from crates.io and under permissive licenses, and bans wildcard versions and OpenSSL. Production code doesn't panic: the workspace lints deny `unwrap`, `expect`, `panic!` and indexing outside tests, and deny `unsafe` except for two Linux system calls in `sungma-clock`. CI checks that every crate inherits them.
+`deny.toml` allows crates only from crates.io and under permissive licenses, and bans wildcard versions and OpenSSL. Failures are values, tests included: the workspace lints deny `unwrap`, `expect`, `panic!` and indexing in every workspace crate, and deny `unsafe` except for two Linux system calls in `sungma-clock`. CI checks that every crate inherits them.
 
 ```sh
 git config core.hooksPath .githooks

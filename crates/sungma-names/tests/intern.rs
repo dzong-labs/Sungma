@@ -1,15 +1,6 @@
 //! Minting ids from leased blocks, with nodes simulated as interners
 //! sharing one store.
 
-#![allow(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unreachable,
-    clippy::unwrap_used,
-    reason = "a test fails by panicking"
-)]
-
 use std::{
     collections::{HashMap, HashSet},
     num::NonZeroU32,
@@ -32,6 +23,8 @@ use sungma_table::{
     memory::{MemorySequence, MemoryTable},
     read::Consistency,
 };
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// Names over the memory table, which every node shares.
 #[derive(Default)]
@@ -64,16 +57,13 @@ struct Node<'a> {
     exhausted: bool,
 }
 
-fn block(size: u32) -> NonZeroU32 {
-    NonZeroU32::new(size).unwrap()
-}
-
 /// A node that reads and writes through `node`.
-fn interner(node: Node<'_>, size: u32) -> LeasingInterner<Node<'_>, Node<'_>> {
-    LeasingInterner::new(node, node, block(size))
+fn interner(node: Node<'_>, size: u32) -> TestResult<LeasingInterner<Node<'_>, Node<'_>>> {
+    let block = NonZeroU32::new(size).ok_or("a block of no ids")?;
+    Ok(LeasingInterner::new(node, node, block))
 }
 
-fn node(store: &Store, size: u32) -> LeasingInterner<Node<'_>, Node<'_>> {
+fn node(store: &Store, size: u32) -> TestResult<LeasingInterner<Node<'_>, Node<'_>>> {
     interner(
         Node {
             store,
@@ -111,71 +101,72 @@ impl NameWriter for Node<'_> {
 }
 
 #[tokio::test]
-async fn a_name_is_minted_once() {
+async fn a_name_is_minted_once() -> TestResult {
     let store = Store::default();
-    let node = node(&store, 10);
-    let alice = node.intern(Relations, "alice").await.unwrap();
-    let bob = node.intern(Relations, "bob").await.unwrap();
+    let node = node(&store, 10)?;
+    let alice = node.intern(Relations, "alice").await?;
+    let bob = node.intern(Relations, "bob").await?;
     assert_ne!(alice, bob);
-    assert_eq!(node.intern(Relations, "alice").await.unwrap(), alice);
-    assert_eq!(node.lookup(Relations, "alice").await.unwrap(), Some(alice));
-    assert_eq!(node.lookup(Relations, "carol").await.unwrap(), None);
-    assert_eq!(
-        node.name(Relations, bob).await.unwrap().as_deref(),
-        Some("bob")
-    );
-    assert_eq!(node.name(Relations, 99).await.unwrap(), None);
+    assert_eq!(node.intern(Relations, "alice").await?, alice);
+    assert_eq!(node.lookup(Relations, "alice").await?, Some(alice));
+    assert_eq!(node.lookup(Relations, "carol").await?, None);
+    assert_eq!(node.name(Relations, bob).await?.as_deref(), Some("bob"));
+    assert_eq!(node.name(Relations, 99).await?, None);
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_reading_dictionary_finds_what_an_interner_minted() {
+async fn a_reading_dictionary_finds_what_an_interner_minted() -> TestResult {
     let store = Store::default();
-    let alice = node(&store, 10).intern(Relations, "alice").await.unwrap();
+    let alice = node(&store, 10)?.intern(Relations, "alice").await?;
     let names = ReadingDictionary(Node {
         store: &store,
         stale: false,
         exhausted: false,
     });
-    assert_eq!(names.lookup(Relations, "alice").await.unwrap(), Some(alice));
-    assert_eq!(names.lookup(Relations, "bob").await.unwrap(), None);
+    assert_eq!(names.lookup(Relations, "alice").await?, Some(alice));
+    assert_eq!(names.lookup(Relations, "bob").await?, None);
     assert_eq!(
-        names.name(Relations, alice).await.unwrap().as_deref(),
+        names.name(Relations, alice).await?.as_deref(),
         Some("alice")
     );
+    Ok(())
 }
 
 #[tokio::test]
-async fn each_pool_mints_its_own_ids() {
+async fn each_pool_mints_its_own_ids() -> TestResult {
     let store = Store::default();
-    let node = node(&store, 10);
+    let node = node(&store, 10)?;
     let pools = [Pool::Namespaces, Pool::Relations];
     for pool in pools {
-        assert_eq!(node.intern(pool, "x").await.unwrap(), 0, "{pool:?}");
+        assert_eq!(node.intern(pool, "x").await?, 0, "{pool:?}");
     }
     for pool in pools {
-        assert_eq!(node.intern(pool, &format!("{pool:?}")).await.unwrap(), 1);
+        assert_eq!(node.intern(pool, &format!("{pool:?}")).await?, 1);
     }
     for pool in pools {
         let name = format!("{pool:?}");
-        assert_eq!(node.name(pool, 1).await.unwrap(), Some(name));
+        assert_eq!(node.name(pool, 1).await?, Some(name));
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn nodes_mint_from_their_own_blocks() {
+async fn nodes_mint_from_their_own_blocks() -> TestResult {
     let store = Store::default();
-    let (a, b) = (node(&store, 2), node(&store, 2));
+    let (a, b) = (node(&store, 2)?, node(&store, 2)?);
     let mut ids = Vec::new();
     for (node, name) in [(&a, "w"), (&a, "x"), (&b, "y"), (&a, "z")] {
-        ids.push(node.intern(Relations, name).await.unwrap());
+        ids.push(node.intern(Relations, name).await?);
     }
     assert_eq!(ids, [0, 1, 2, 4]);
+    Ok(())
 }
 
 #[tokio::test]
-async fn the_first_insert_of_a_name_wins() {
+async fn the_first_insert_of_a_name_wins() -> TestResult {
     let store = Store::default();
-    let a = node(&store, 10);
+    let a = node(&store, 10)?;
     let b = interner(
         Node {
             store: &store,
@@ -183,15 +174,16 @@ async fn the_first_insert_of_a_name_wins() {
             exhausted: false,
         },
         10,
-    );
-    let first = a.intern(Relations, "alice").await.unwrap();
+    )?;
+    let first = a.intern(Relations, "alice").await?;
     // b misses a's insert, mints 10 from its own block, and loses.
-    assert_eq!(b.intern(Relations, "alice").await.unwrap(), first);
-    assert_eq!(store.name(Relations, 10).await.unwrap(), None);
+    assert_eq!(b.intern(Relations, "alice").await?, first);
+    assert_eq!(store.name(Relations, 10).await?, None);
+    Ok(())
 }
 
 #[tokio::test]
-async fn interning_fails_once_the_ids_run_out() {
+async fn interning_fails_once_the_ids_run_out() -> TestResult {
     let store = Store::default();
     let node = interner(
         Node {
@@ -200,12 +192,17 @@ async fn interning_fails_once_the_ids_run_out() {
             exhausted: true,
         },
         10,
-    );
-    let error = node.intern(Relations, "alice").await.unwrap_err();
+    )?;
+    let error = node
+        .intern(Relations, "alice")
+        .await
+        .err()
+        .ok_or("interned")?;
     assert!(
         matches!(error, InternError::Exhausted(Relations)),
         "{error}"
     );
+    Ok(())
 }
 
 /// `(node, pool, name)`: the node interns name `n{name}` in `POOLS[pool]`.
@@ -227,17 +224,22 @@ async fn ids_are_unique_and_stable(
                 stale,
                 exhausted: false,
             };
-            interner(node, size)
+            interner(node, size).map_err(|error| TestCaseError::fail(error.to_string()))
         })
-        .collect();
+        .collect::<Result<_, _>>()?;
     let mut ids = HashMap::new();
     for (node, pool, name) in interns {
         let name = format!("n{name}");
-        let node = &nodes[node % nodes.len()];
-        let id = node.intern(POOLS[pool], &name).await.unwrap();
+        let node = nodes
+            .get(node % nodes.len())
+            .ok_or_else(|| TestCaseError::fail("no node"))?;
+        let in_pool = *POOLS
+            .get(pool)
+            .ok_or_else(|| TestCaseError::fail("no pool"))?;
+        let id = node.intern(in_pool, &name).await?;
         let first = *ids.entry((pool, name.clone())).or_insert(id);
-        prop_assert_eq!(id, first, "{} in {:?}", name, POOLS[pool]);
-        prop_assert_eq!(store.name(POOLS[pool], id).await.unwrap(), Some(name));
+        prop_assert_eq!(id, first, "{} in {:?}", name, in_pool);
+        prop_assert_eq!(store.name(in_pool, id).await?, Some(name));
     }
     let mut taken = HashSet::new();
     for ((pool, name), id) in ids {
@@ -254,7 +256,7 @@ proptest! {
         nodes in vec((1..4u32, any::<bool>()), 1..4),
         interns in vec((0..4usize, 0..2usize, 0..6usize), 0..40),
     ) {
-        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let runtime = tokio::runtime::Builder::new_current_thread().build()?;
         runtime.block_on(ids_are_unique_and_stable(nodes, interns))?;
     }
 }

@@ -791,22 +791,26 @@ mod tests {
     use super::*;
     use crate::rewrite::Rewrite::{Computed, This};
 
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+    fn listed(problems: Vec<Problem>) -> String {
+        format!("{problems:?}")
+    }
+
     /// Relation `relation`, reading `this` and taking identities.
     fn stored(relation: i32) -> Declared<i32, &'static str> {
         (relation, This, vec![Constraint::Identity])
     }
 
     #[test]
-    fn renaming_keeps_order_rewrites_and_constraints() {
+    fn renaming_keeps_order_rewrites_and_constraints() -> TestResult {
         let namespace = Namespace::new(vec![
             (2, This, vec![Constraint::Subjectset("group", 1)]),
             (0, Computed(2), vec![]),
             stored(1),
         ])
-        .unwrap();
-        let renamed = namespace
-            .map(|relation| relation + 10, |namespace| namespace.len())
-            .unwrap();
+        .map_err(listed)?;
+        let renamed = namespace.map(|relation| relation + 10, |namespace| namespace.len())?;
         let order: Vec<_> = renamed.relations().map(|(relation, _)| *relation).collect();
         assert_eq!(order, [12, 10, 11]);
         assert_eq!(
@@ -817,10 +821,11 @@ mod tests {
         assert_eq!(renamed.constraints(&12), [Constraint::Subjectset(5, 11)]);
         assert_eq!(renamed.constraints(&10), []);
         assert_eq!(renamed.constraints(&0), []);
+        Ok(())
     }
 
     #[test]
-    fn a_rename_is_asked_once_per_name() {
+    fn a_rename_is_asked_once_per_name() -> TestResult {
         let namespace = Namespace::new(vec![
             (
                 0,
@@ -829,20 +834,18 @@ mod tests {
             ),
             (1, Computed(0), vec![]),
         ])
-        .unwrap();
+        .map_err(listed)?;
         let (mut relations, mut namespaces) = (0, 0);
-        let renamed = namespace
-            .map(
-                |_| {
-                    relations += 1;
-                    relations
-                },
-                |_| {
-                    namespaces += 1;
-                    namespaces
-                },
-            )
-            .unwrap();
+        let renamed = namespace.map(
+            |_| {
+                relations += 1;
+                relations
+            },
+            |_| {
+                namespaces += 1;
+                namespaces
+            },
+        )?;
         assert_eq!((relations, namespaces), (2, 1));
         assert_eq!(
             renamed.rewrite(&2).map(|rewrite| &**rewrite),
@@ -852,24 +855,31 @@ mod tests {
             renamed.constraints(&1),
             [Constraint::Resource(1), Constraint::Subjectset(1, 1)]
         );
+        Ok(())
     }
 
     #[test]
-    fn renaming_two_relations_alike_is_refused() {
-        let namespace = Namespace::new(vec![stored(0), stored(1)]).unwrap();
+    fn renaming_two_relations_alike_is_refused() -> TestResult {
+        let namespace = Namespace::new(vec![stored(0), stored(1)]).map_err(listed)?;
         assert_eq!(
-            namespace.map(|_| 0, |namespace| *namespace).unwrap_err(),
+            namespace
+                .map(|_| 0, |namespace| *namespace)
+                .err()
+                .ok_or("renamed")?,
             NamespaceError::DuplicateRelation("0".to_owned())
         );
+        Ok(())
     }
 
     #[test]
-    fn a_failed_rename_stops_at_its_error() {
-        let namespace = Namespace::new(vec![(0, This, vec![Constraint::Resource("a")])]).unwrap();
+    fn a_failed_rename_stops_at_its_error() -> TestResult {
+        let namespace =
+            Namespace::new(vec![(0, This, vec![Constraint::Resource("a")])]).map_err(listed)?;
         let renamed = namespace.try_map(
             |relation| Ok(*relation),
             |_| Err::<i32, _>(NamespaceError::TooDeep),
         );
-        assert_eq!(renamed.unwrap_err(), NamespaceError::TooDeep);
+        assert_eq!(renamed.err().ok_or("renamed")?, NamespaceError::TooDeep);
+        Ok(())
     }
 }

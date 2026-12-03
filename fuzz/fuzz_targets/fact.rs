@@ -36,8 +36,8 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     let world = run(World::load(&NAMESPACES, "[]")).expect("the fixtures load");
-    let declared = run(world.head());
+    let declared = run(world.head()).expect("the head reads");
     if run(world.load_facts(text)).is_err() {
-        assert_eq!(run(world.head()), declared);
+        assert_eq!(run(world.head()).ok(), Some(declared));
     }
 });

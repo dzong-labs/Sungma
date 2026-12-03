@@ -467,6 +467,8 @@ mod tests {
     use super::*;
     use crate::OsTime;
 
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
     const MS: u64 = 1_000_000;
 
     fn width(reading: Reading) -> u64 {
@@ -526,9 +528,10 @@ mod tests {
     }
 
     #[test]
-    fn the_wall_clock_reads_the_system_clock() {
-        let system = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    fn the_wall_clock_reads_the_system_clock() -> TestResult {
+        let system = SystemTime::now().duration_since(UNIX_EPOCH)?;
         assert!(wall_nanos().abs_diff(saturate(system.as_nanos())) < 1_000_000_000);
+        Ok(())
     }
 
     #[test]
@@ -561,11 +564,12 @@ mod tests {
     impl Clock for Scripted {
         fn now(&self) -> Result<Reading, ClockFault> {
             let mut script = self.0.lock();
-            if script.len() > 1 {
-                script.pop().unwrap()
+            let reading = if script.len() > 1 {
+                script.pop()
             } else {
-                script[0]
-            }
+                script.first().copied()
+            };
+            reading.unwrap_or(Err(ClockFault::Unsynchronized))
         }
 
         fn wait(&self, stamped: Reading) -> impl Future<Output = Result<(), ClockFault>> + Send {
@@ -581,39 +585,41 @@ mod tests {
     }
 
     /// Waits on a stamp at `revision`, failing a wait that doesn't end.
-    async fn waited(clock: &Scripted, revision: u64) -> Result<(), ClockFault> {
+    async fn waited(clock: &Scripted, revision: u64) -> TestResult<Result<(), ClockFault>> {
         let wait = clock.wait(stamped(revision));
-        tokio::time::timeout(Duration::from_secs(1), wait)
-            .await
-            .expect("the wait ends")
+        Ok(tokio::time::timeout(Duration::from_secs(1), wait).await?)
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_wait_sleeps_again_when_the_bound_grows_during_a_sleep() {
+    async fn a_wait_sleeps_again_when_the_bound_grows_during_a_sleep() -> TestResult {
         let clock = Scripted::new(&[Ok((10, 20)), Ok((12, 30)), Ok((15, 40)), Ok((99, 99))]);
-        assert_eq!(waited(&clock, 14).await, Ok(()));
+        assert_eq!(waited(&clock, 14).await?, Ok(()));
         assert_eq!(clock.left(), 1);
-        assert_eq!(clock.now().unwrap().settled, Revision(99));
+        assert_eq!(clock.now()?.settled, Revision(99));
+        Ok(())
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_wait_on_a_stamp_equal_to_settled_sleeps() {
+    async fn a_wait_on_a_stamp_equal_to_settled_sleeps() -> TestResult {
         let clock = Scripted::new(&[Ok((14, 20)), Ok((15, 20)), Ok((0, 0))]);
-        assert_eq!(waited(&clock, 14).await, Ok(()));
+        assert_eq!(waited(&clock, 14).await?, Ok(()));
         assert_eq!(clock.left(), 1);
+        Ok(())
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_wait_on_a_passed_stamp_reads_once() {
+    async fn a_wait_on_a_passed_stamp_reads_once() -> TestResult {
         let clock = Scripted::new(&[Ok((15, 20)), Ok((0, 0))]);
-        assert_eq!(waited(&clock, 14).await, Ok(()));
+        assert_eq!(waited(&clock, 14).await?, Ok(()));
         assert_eq!(clock.left(), 1);
+        Ok(())
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_fault_during_a_wait_ends_it() {
+    async fn a_fault_during_a_wait_ends_it() -> TestResult {
         let clock = Scripted::new(&[Ok((10, 20)), Err(ClockFault::Drifted)]);
-        assert_eq!(waited(&clock, 14).await, Err(ClockFault::Drifted));
+        assert_eq!(waited(&clock, 14).await?, Err(ClockFault::Drifted));
+        Ok(())
     }
 
     fn taken(wall: u64, monotonic: u64, offset: i64, bound: u64) -> Taken {
@@ -690,7 +696,7 @@ mod tests {
     }
 
     #[test]
-    fn a_measured_rate_is_applied_only_over_the_span_it_measured() {
+    fn a_measured_rate_is_applied_only_over_the_span_it_measured() -> TestResult {
         // Eight samples 64 s apart, true time gaining 10 ppm on the
         // monotonic clock, each within 0.1 ms: measured over 448 s.
         let second = 1_000_000_000;
@@ -705,13 +711,13 @@ mod tests {
         assert!(drift.allowance < 100_000, "{drift:?}");
         // A thousand seconds after the newest: the measured allowance for
         // 448 s, then 500 ppm for the other 552 s.
-        let newest = samples.back().unwrap();
+        let newest = samples.back().ok_or("no samples")?;
         let later = Moment {
             wall: newest.at.wall + 1_000 * second,
             monotonic: newest.at.monotonic + 1_000 * second,
             uncertainty: 0,
         };
-        let (low, high) = newest.range(later, drift).unwrap();
+        let (low, high) = newest.range(later, drift)?;
         let grown = drift_at(Duration::from_secs(448), drift.allowance)
             + drift_at(Duration::from_secs(552), MAX_DRIFT_PPB);
         assert_eq!(high - low, 2 * i128::from(MS / 10 + grown));
@@ -720,6 +726,7 @@ mod tests {
             drift_at(Duration::from_secs(100), drift.allowance)
         );
         assert_eq!(Drift::UNMEASURED.grown(Duration::from_secs(2)), 1_000_000);
+        Ok(())
     }
 
     #[test]
@@ -763,18 +770,19 @@ mod tests {
     }
 
     #[test]
-    fn a_spanning_reading_clamps_to_revisions() {
-        let reading = spanning(-5, 7).unwrap();
+    fn a_spanning_reading_clamps_to_revisions() -> TestResult {
+        let reading = spanning(-5, 7)?;
         assert_eq!(
             (reading.settled, reading.revision),
             (Revision(0), Revision(7))
         );
         let late = i128::from(u64::MAX);
-        let reading = spanning(late - 3, late + 3).unwrap();
+        let reading = spanning(late - 3, late + 3)?;
         assert_eq!(
             (reading.settled, reading.revision),
             (Revision(u64::MAX - 3), Revision(u64::MAX))
         );
+        Ok(())
     }
 
     #[test]
@@ -871,7 +879,7 @@ mod tests {
     }
 
     #[test]
-    fn a_system_clock_slewed_against_the_monotonic_one_isnt_a_jump() {
+    fn a_system_clock_slewed_against_the_monotonic_one_isnt_a_jump() -> TestResult {
         let taken = Taken {
             sample: sample(0, 0),
             at: Moment {
@@ -889,13 +897,14 @@ mod tests {
         // monotonic clock: drift allows 50 ms each way, so 100 ms apart.
         let slewed = 100 * 1_000 * MS + 40 * MS;
         let drifted = i128::from(drift(Duration::from_secs(100)));
-        let (low, high) = taken.range(after(slewed), Drift::UNMEASURED).unwrap();
+        let (low, high) = taken.range(after(slewed), Drift::UNMEASURED)?;
         assert_eq!(high - low, 2 * (drifted + i128::from(40 * MS)));
         let past = 100 * 1_000 * MS + 110 * MS + 1;
         assert!(matches!(
             taken.range(after(past), Drift::UNMEASURED),
             Err(ClockFault::Jumped { .. })
         ));
+        Ok(())
     }
 
     #[test]
@@ -907,38 +916,41 @@ mod tests {
     }
 
     #[test]
-    fn a_window_reads_where_its_samples_meet() {
+    fn a_window_reads_where_its_samples_meet() -> TestResult {
         let sampled = Sampled::new(sample(0, 10 * MS), OsTime);
-        assert!((20 * MS..21 * MS).contains(&width(sampled.now().unwrap())));
-        sampled.add(sample(5 * MS as i64, 10 * MS)).unwrap();
+        assert!((20 * MS..21 * MS).contains(&width(sampled.now()?)));
+        sampled.add(sample(5 * MS as i64, 10 * MS))?;
         // [-10, 10] and [-5, 15] meet in [-5, 10].
-        let now = sampled.now().unwrap();
+        let now = sampled.now()?;
         assert!((15 * MS..16 * MS).contains(&width(now)));
         assert!(now.settled.0.abs_diff(wall_nanos()) < 10 * MS);
+        Ok(())
     }
 
     #[test]
-    fn a_sample_that_disagrees_resets_the_window() {
+    fn a_sample_that_disagrees_resets_the_window() -> TestResult {
         let sampled = Sampled::new(sample(0, MS), OsTime);
         assert_eq!(
             sampled.add(sample(1_000 * MS as i64, MS)),
             Err(ClockFault::Drifted)
         );
-        let now = sampled.now().unwrap();
+        let now = sampled.now()?;
         let ahead = wall_nanos() + 1_000 * MS;
         assert!(now.settled.0.abs_diff(ahead) < 10 * MS, "{now:?}");
         assert!(width(now) < 3 * MS);
+        Ok(())
     }
 
     #[test]
-    fn a_window_holds_the_last_eight_samples() {
+    fn a_window_holds_the_last_eight_samples() -> TestResult {
         let sampled = Sampled::new(sample(0, MS), OsTime);
         for _ in 0..7 {
-            sampled.add(sample(0, 100 * MS)).unwrap();
+            sampled.add(sample(0, 100 * MS))?;
         }
-        assert!(width(sampled.now().unwrap()) < 3 * MS);
-        sampled.add(sample(0, 100 * MS)).unwrap();
-        assert!(width(sampled.now().unwrap()) >= 200 * MS);
+        assert!(width(sampled.now()?) < 3 * MS);
+        sampled.add(sample(0, 100 * MS))?;
+        assert!(width(sampled.now()?) >= 200 * MS);
+        Ok(())
     }
 
     #[test]
@@ -951,14 +963,15 @@ mod tests {
 /// The clocks against a model of true time: nodes whose clocks drift and
 /// step within what a sample allows, and whose samples are honest.
 #[cfg(test)]
-#[allow(clippy::unwrap_in_result, reason = "a test fails by panicking")]
 mod simulation {
-    use std::sync::Arc;
+    use std::{num::TryFromIntError, sync::Arc};
 
     use proptest::{collection::vec, prelude::*, test_runner::RngSeed};
 
     use super::*;
     use crate::ManualTime;
+
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
     const MS: i64 = 1_000_000;
 
@@ -992,11 +1005,17 @@ mod simulation {
     impl Node {
         /// A node whose system clock is `offset` behind true time `now`,
         /// sampled with an error of `error` (from -1 to 1) of `bound`.
-        fn new(now: i128, offset: i64, bound: u64, error: f64, drift: f64) -> Self {
-            let wall = u64::try_from(now - i128::from(offset)).unwrap();
+        fn new(
+            now: i128,
+            offset: i64,
+            bound: u64,
+            error: f64,
+            drift: f64,
+        ) -> Result<Self, TryFromIntError> {
+            let wall = u64::try_from(now - i128::from(offset))?;
             let time = Arc::new(ManualTime::new(wall));
             let clock = Sampled::new(sample(offset, bound, error), time.clone());
-            Self { time, clock, drift }
+            Ok(Self { time, clock, drift })
         }
 
         /// True time passes `by` nanoseconds; this node's clocks count
@@ -1008,8 +1027,8 @@ mod simulation {
         }
 
         /// How far behind true time `now` the system clock is.
-        fn offset(&self, now: i128) -> i64 {
-            i64::try_from(now - i128::from(self.time.wall())).unwrap()
+        fn offset(&self, now: i128) -> Result<i64, TryFromIntError> {
+            i64::try_from(now - i128::from(self.time.wall()))
         }
     }
 
@@ -1054,7 +1073,7 @@ mod simulation {
             events in events(),
         ) {
             let mut now = START;
-            let node = Node::new(now, offset, bound, error, drift);
+            let node = Node::new(now, offset, bound, error, drift)?;
             let mut stepped = 0i64;
             // The newest sample's bound, and the monotonic time it was
             // taken at. The reading is no wider than this sample allows.
@@ -1070,7 +1089,7 @@ mod simulation {
                         stepped += by;
                     }
                     Event::Resync(error, bound) => {
-                        let fresh = sample(node.offset(now), bound, error);
+                        let fresh = sample(node.offset(now)?, bound, error);
                         prop_assert_eq!(node.clock.add(fresh), Ok(()));
                         stepped = 0;
                         newest = (bound, node.time.monotonic());
@@ -1124,22 +1143,24 @@ mod simulation {
             let nodes: Vec<_> = nodes
                 .into_iter()
                 .map(|(offset, bound, error, drift)| Node::new(now, offset, bound, error, drift))
-                .collect();
+                .collect::<Result<_, _>>()?;
+            let node = |at: usize| nodes.get(at).ok_or_else(|| TestCaseError::fail("no such node"));
             // Each write: its node, revision, start, and acknowledgement.
             let mut writes: Vec<(usize, Revision, i128, Option<i128>)> = Vec::new();
             let settle = |now: i128, writes: &mut Vec<(usize, Revision, i128, Option<i128>)>| {
-                for (node, revision, _, acknowledged) in writes.iter_mut() {
-                    if acknowledged.is_none() && nodes[*node].clock.now().unwrap().settled > *revision {
+                for (at, revision, _, acknowledged) in writes.iter_mut() {
+                    if acknowledged.is_none() && node(*at)?.clock.now()?.settled > *revision {
                         *acknowledged = Some(now);
                     }
                 }
+                Ok::<_, TestCaseError>(())
             };
             for event in history.into_iter().map(Some).chain(std::iter::repeat_n(None, 200)) {
                 match event {
                     Some(Some(pick)) => {
-                        let node = pick % nodes.len();
-                        let revision = nodes[node].clock.now().unwrap().revision;
-                        writes.push((node, revision, now, None));
+                        let at = pick % nodes.len();
+                        let revision = node(at)?.clock.now()?.revision;
+                        writes.push((at, revision, now, None));
                     }
                     // A millisecond of true time passes on every node.
                     Some(None) | None => {
@@ -1149,10 +1170,11 @@ mod simulation {
                         now += 1_000_000;
                     }
                 }
-                settle(now, &mut writes);
+                settle(now, &mut writes)?;
             }
             for (_, earlier, _, acknowledged) in &writes {
-                let acknowledged = acknowledged.expect("every write is acknowledged");
+                let acknowledged = acknowledged
+                    .ok_or_else(|| TestCaseError::fail("a write was never acknowledged"))?;
                 for (_, later, started, _) in &writes {
                     if *started >= acknowledged {
                         prop_assert!(later > earlier, "{later:?} started after {earlier:?}");
@@ -1173,9 +1195,9 @@ mod simulation {
     }
 
     impl Wandering {
-        fn new(rate: i64) -> Self {
+        fn new(rate: i64) -> Result<Self, TryFromIntError> {
             let now = START;
-            let time = Arc::new(ManualTime::new(u64::try_from(now).unwrap()));
+            let time = Arc::new(ManualTime::new(u64::try_from(now)?));
             let clock = Sampled::new(
                 Sample {
                     offset: 0,
@@ -1183,26 +1205,32 @@ mod simulation {
                 },
                 time.clone(),
             );
-            Self {
+            Ok(Self {
                 time,
                 clock,
                 rate,
                 now,
-            }
+            })
         }
 
         /// True time passes `by` nanoseconds; the monotonic and system
         /// clocks count it at the node's rate.
-        fn pass(&mut self, by: u64) {
+        fn pass(&mut self, by: u64) -> Result<(), TryFromIntError> {
             let counted = i128::from(by) + i128::from(by) * i128::from(self.rate) / 1_000_000_000;
             self.time
-                .advance(Duration::from_nanos(u64::try_from(counted).unwrap()));
+                .advance(Duration::from_nanos(u64::try_from(counted)?));
             self.now += i128::from(by);
+            Ok(())
         }
 
-        /// An honest sample, off by `error` (from -1 to 1) of its 1 ms bound.
-        fn resync(&self, error: f64) -> Result<(), ClockFault> {
-            let offset = i64::try_from(self.now - i128::from(self.time.wall())).unwrap();
+        /// How far behind true time the system clock is.
+        fn offset(&self) -> Result<i64, TryFromIntError> {
+            i64::try_from(self.now - i128::from(self.time.wall()))
+        }
+
+        /// An honest sample of `offset`, off by `error` (from -1 to 1) of
+        /// its 1 ms bound.
+        fn resync(&self, offset: i64, error: f64) -> Result<(), ClockFault> {
             self.clock.add(sample(offset, MS as u64, error))
         }
 
@@ -1228,19 +1256,19 @@ mod simulation {
             rate in -400_000i64..400_000,
             steps in vec((-1.0..1.0f64, -1.0..1.0f64, 0u32..6), 10..40),
         ) {
-            let mut node = Wandering::new(rate);
+            let mut node = Wandering::new(rate)?;
             // 64 s a step, so a window is eight steps: wander by at most
             // 10 ppm over eight, 1.25 ppm a step.
             let poll = 64 * 1_000_000_000u64;
             for (wander, error, outage) in steps {
                 node.rate += (wander * 1_250.0) as i64;
                 for _ in 0..=outage {
-                    node.pass(poll / 2);
+                    node.pass(poll / 2)?;
                     prop_assert!(node.contains_truth().unwrap_or(true));
-                    node.pass(poll / 2);
+                    node.pass(poll / 2)?;
                     prop_assert!(node.contains_truth().unwrap_or(true));
                 }
-                prop_assert_eq!(node.resync(error), Ok(()));
+                prop_assert_eq!(node.resync(node.offset()?, error), Ok(()));
                 prop_assert_eq!(node.contains_truth(), Ok(true));
             }
         }
@@ -1250,36 +1278,38 @@ mod simulation {
     /// true time between syncs, and the next sample doesn't overlap the
     /// window, so the window starts over at 500 ppm.
     #[test]
-    fn a_rate_that_changes_past_the_floor_is_caught() {
-        let mut node = Wandering::new(0);
+    fn a_rate_that_changes_past_the_floor_is_caught() -> TestResult {
+        let mut node = Wandering::new(0)?;
         let poll = 64 * 1_000_000_000u64;
         for _ in 0..8 {
-            node.pass(poll);
-            node.resync(0.0).unwrap();
+            node.pass(poll)?;
+            node.resync(node.offset()?, 0.0)?;
         }
         assert!(node.clock.drift().allowance < MAX_DRIFT_PPB);
         node.rate = 300_000;
-        node.pass(300 * 1_000_000_000);
+        node.pass(300 * 1_000_000_000)?;
         assert_eq!(node.contains_truth(), Ok(false));
-        assert_eq!(node.resync(0.0), Err(ClockFault::Drifted));
+        assert_eq!(node.resync(node.offset()?, 0.0), Err(ClockFault::Drifted));
         assert_eq!(node.clock.drift(), Drift::UNMEASURED);
+        Ok(())
     }
 
     /// The same order fails for a node whose sample claims less error than
     /// it has: its stamps can fall behind writes already acknowledged.
     #[test]
-    fn a_node_outside_its_bound_can_stamp_an_earlier_revision() {
+    fn a_node_outside_its_bound_can_stamp_an_earlier_revision() -> TestResult {
         let now = START;
-        let honest = Node::new(now, 0, MS as u64, 0.0, 0.0);
+        let honest = Node::new(now, 0, MS as u64, 0.0, 0.0)?;
         // 50 ms behind, sampled as if exact, with a 1 ms bound.
-        let liar = Node::new(now, 50 * MS, MS as u64, -50.0, 0.0);
-        let stamped = honest.clock.now().unwrap();
+        let liar = Node::new(now, 50 * MS, MS as u64, -50.0, 0.0)?;
+        let stamped = honest.clock.now()?;
         for _ in 0..10 {
             honest.pass(1_000_000);
             liar.pass(1_000_000);
         }
-        assert!(honest.clock.now().unwrap().settled > stamped.revision);
-        let later = liar.clock.now().unwrap();
+        assert!(honest.clock.now()?.settled > stamped.revision);
+        let later = liar.clock.now()?;
         assert!(later.revision < stamped.revision, "{later:?} {stamped:?}");
+        Ok(())
     }
 }

@@ -171,6 +171,8 @@ impl<T: TimeSource> Clock for LinuxClock<T> {
 mod tests {
     use super::*;
 
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
     #[test]
     fn a_clock_is_synchronized_unless_the_kernel_says_otherwise() {
         assert!(synchronized(libc::TIME_OK, 0));
@@ -231,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    fn every_reading_after_a_step_contains_true_time() {
+    fn every_reading_after_a_step_contains_true_time() -> TestResult {
         let start = wall::wall_nanos();
         let time = std::sync::Arc::new(crate::ManualTime::new(start));
         if let Some(clock) = LinuxClock::detect_with(time.clone()) {
@@ -240,18 +242,19 @@ mod tests {
             for _ in 0..3 {
                 time.advance(Duration::from_millis(1));
                 let truth = time.wall() - 8_000_000;
-                let now = clock.now().unwrap();
+                let now = clock.now()?;
                 assert!(now.settled.0 <= truth && truth <= now.revision.0, "{now:?}");
             }
             // A jump past 10 ms faults once, and stays in the bound after.
             time.step(20_000_000);
             assert_eq!(clock.now(), Err(ClockFault::Jumped { by: 20_000_000 }));
             let truth = time.wall() - 28_000_000;
-            let now = clock.now().unwrap();
+            let now = clock.now()?;
             assert!(now.settled.0 <= truth && truth <= now.revision.0, "{now:?}");
             let status = clock.status();
             assert!(status.width.is_some_and(|width| width >= 56_000_000));
         }
+        Ok(())
     }
 
     #[test]
@@ -291,16 +294,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_detected_clock_reads_the_system_clock_and_waits_it_out() {
+    async fn a_detected_clock_reads_the_system_clock_and_waits_it_out() -> TestResult {
         if let Some(clock) = LinuxClock::detect() {
             let before = wall::wall_nanos();
-            let now = clock.now().unwrap();
+            let now = clock.now()?;
             let after = wall::wall_nanos();
             assert!(now.settled.0 <= after && before <= now.revision.0);
             assert!((1..=2 * MAX_BOUND).contains(&(now.revision.0 - now.settled.0)));
             let waited = tokio::time::timeout(Duration::from_secs(5), clock.wait(now)).await;
-            waited.unwrap().unwrap();
-            assert!(clock.now().unwrap().settled > now.revision);
+            waited??;
+            assert!(clock.now()?.settled > now.revision);
         }
+        Ok(())
     }
 }

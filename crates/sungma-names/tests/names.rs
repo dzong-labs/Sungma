@@ -1,14 +1,5 @@
 //! Names over the memory table.
 
-#![allow(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unreachable,
-    clippy::unwrap_used,
-    reason = "a test fails by panicking"
-)]
-
 use std::{
     num::NonZeroU32,
     sync::atomic::{AtomicUsize, Ordering},
@@ -30,6 +21,8 @@ use sungma_table::{
     write::{CommitError, ItemWriter, Step, Work},
 };
 
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
 fn reader(table: &MemoryTable) -> NameRows<&MemoryTable> {
     NameRows::new(table, Consistency::Eventual)
 }
@@ -42,82 +35,62 @@ fn writer<'a>(
 }
 
 #[tokio::test]
-async fn a_name_is_stored_once_and_read_both_ways() {
+async fn a_name_is_stored_once_and_read_both_ways() -> TestResult {
     let (table, sequence) = (MemoryTable::new(), MemorySequence::new());
     let writer = writer(&table, &sequence);
-    assert_eq!(
-        writer
-            .insert_if_absent(Relations, "owner", 7)
-            .await
-            .unwrap(),
-        7
-    );
+    assert_eq!(writer.insert_if_absent(Relations, "owner", 7).await?, 7);
     // Stored again under another id, it keeps the first.
-    assert_eq!(
-        writer
-            .insert_if_absent(Relations, "owner", 8)
-            .await
-            .unwrap(),
-        7
-    );
+    assert_eq!(writer.insert_if_absent(Relations, "owner", 8).await?, 7);
     let names = reader(&table);
-    assert_eq!(names.id(Relations, "owner").await.unwrap(), Some(7));
-    assert_eq!(
-        names.name(Relations, 7).await.unwrap().as_deref(),
-        Some("owner")
-    );
-    assert_eq!(names.name(Relations, 8).await.unwrap(), None);
+    assert_eq!(names.id(Relations, "owner").await?, Some(7));
+    assert_eq!(names.name(Relations, 7).await?.as_deref(), Some("owner"));
+    assert_eq!(names.name(Relations, 8).await?, None);
     // Pools are apart.
-    assert_eq!(names.id(Namespaces, "owner").await.unwrap(), None);
-    assert_eq!(names.name(Namespaces, 7).await.unwrap(), None);
+    assert_eq!(names.id(Namespaces, "owner").await?, None);
+    assert_eq!(names.name(Namespaces, 7).await?, None);
+    Ok(())
 }
 
 #[tokio::test]
-async fn an_id_another_name_holds_is_refused() {
+async fn an_id_another_name_holds_is_refused() -> TestResult {
     let (table, sequence) = (MemoryTable::new(), MemorySequence::new());
     let writer = writer(&table, &sequence);
-    writer
-        .insert_if_absent(Relations, "owner", 7)
-        .await
-        .unwrap();
+    writer.insert_if_absent(Relations, "owner", 7).await?;
     let taken = writer.insert_if_absent(Relations, "viewer", 7).await;
-    assert!(taken.unwrap_err().0.contains("taken"));
-    assert_eq!(reader(&table).id(Relations, "viewer").await.unwrap(), None);
+    assert!(taken.err().ok_or("stored")?.0.contains("taken"));
+    assert_eq!(reader(&table).id(Relations, "viewer").await?, None);
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_lease_takes_what_is_left_of_the_ids() {
+async fn a_lease_takes_what_is_left_of_the_ids() -> TestResult {
     let (table, sequence) = (MemoryTable::new(), MemorySequence::new());
     let writer = writer(&table, &sequence);
-    assert_eq!(writer.lease(Relations, 3).await.unwrap(), 0..3);
-    assert_eq!(writer.lease(Namespaces, 2).await.unwrap(), 0..2);
+    assert_eq!(writer.lease(Relations, 3).await?, 0..3);
+    assert_eq!(writer.lease(Namespaces, 2).await?, 0..2);
     let counter = Key::new((3u8, 1u8), 0u8);
-    sequence
-        .next(&counter, u64::from(u32::MAX) - 5)
-        .await
-        .unwrap();
-    assert_eq!(
-        writer.lease(Relations, 10).await.unwrap(),
-        u32::MAX - 2..u32::MAX
-    );
-    assert!(writer.lease(Relations, 10).await.unwrap().is_empty());
+    sequence.next(&counter, u64::from(u32::MAX) - 5).await?;
+    assert_eq!(writer.lease(Relations, 10).await?, u32::MAX - 2..u32::MAX);
+    assert!(writer.lease(Relations, 10).await?.is_empty());
+    Ok(())
 }
 
 #[tokio::test]
-async fn the_interner_mints_through_the_rows() {
+async fn the_interner_mints_through_the_rows() -> TestResult {
     let (table, sequence) = (MemoryTable::new(), MemorySequence::new());
-    let block = NonZeroU32::new(4).unwrap();
+    let block = NonZeroU32::new(4).ok_or("a block of no ids")?;
     let a = LeasingInterner::new(reader(&table), writer(&table, &sequence), block);
     let b = LeasingInterner::new(reader(&table), writer(&table, &sequence), block);
-    let owner = a.intern(Relations, "owner").await.unwrap();
-    assert_eq!(b.intern(Relations, "owner").await.unwrap(), owner);
-    let viewer = b.intern(Relations, "viewer").await.unwrap();
+    let owner = a.intern(Relations, "owner").await?;
+    assert_eq!(b.intern(Relations, "owner").await?, owner);
+    let viewer = b.intern(Relations, "viewer").await?;
     assert_ne!(viewer, owner);
-    assert_eq!(a.intern(Relations, "viewer").await.unwrap(), viewer);
+    assert_eq!(a.intern(Relations, "viewer").await?, viewer);
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_row_sungma_did_not_write_is_refused() {
+async fn a_row_sungma_did_not_write_is_refused() -> TestResult {
     let table = MemoryTable::new();
     let rows = [
         (
@@ -135,16 +108,14 @@ async fn a_row_sungma_did_not_write_is_refused() {
         ),
     ];
     for (key, item) in rows {
-        table
-            .commit(Work(vec![Step::Insert { key, item }]))
-            .await
-            .unwrap();
+        table.commit(Work(vec![Step::Insert { key, item }])).await?;
     }
     let names = reader(&table);
     for name in ["owner", "editor", "big"] {
         assert!(names.id(Relations, name).await.is_err(), "{name}");
     }
     assert!(names.name(Relations, 7).await.is_err());
+    Ok(())
 }
 
 /// A writer that answers each commit with the next of `answers`, then
@@ -170,7 +141,7 @@ impl ItemWriter for Scripted<'_> {
 }
 
 #[tokio::test]
-async fn an_insert_tries_again_after_other_work_in_flight() {
+async fn an_insert_tries_again_after_other_work_in_flight() -> TestResult {
     let (table, sequence) = (MemoryTable::new(), MemorySequence::new());
     let scripted = Scripted {
         table: &table,
@@ -178,21 +149,13 @@ async fn an_insert_tries_again_after_other_work_in_flight() {
         calls: AtomicUsize::new(0),
     };
     let writer = NameRowWriter::new(&table, scripted, &sequence);
-    assert_eq!(
-        writer
-            .insert_if_absent(Relations, "owner", 1)
-            .await
-            .unwrap(),
-        1
-    );
-    assert_eq!(
-        reader(&table).id(Relations, "owner").await.unwrap(),
-        Some(1)
-    );
+    assert_eq!(writer.insert_if_absent(Relations, "owner", 1).await?, 1);
+    assert_eq!(reader(&table).id(Relations, "owner").await?, Some(1));
+    Ok(())
 }
 
 #[tokio::test]
-async fn an_insert_that_cannot_commit_fails() {
+async fn an_insert_that_cannot_commit_fails() -> TestResult {
     let (table, sequence) = (MemoryTable::new(), MemorySequence::new());
     let answers = [
         vec![CommitError::Contended; 16],
@@ -213,5 +176,6 @@ async fn an_insert_that_cannot_commit_fails() {
                 .is_err()
         );
     }
-    assert_eq!(reader(&table).id(Relations, "owner").await.unwrap(), None);
+    assert_eq!(reader(&table).id(Relations, "owner").await?, None);
+    Ok(())
 }
