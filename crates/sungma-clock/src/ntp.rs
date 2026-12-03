@@ -811,6 +811,8 @@ mod tests {
 
     use super::*;
 
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
     /// 2026-10-08T00:00:00Z.
     const NOW: u64 = 1_791_417_600_000_000_000;
 
@@ -835,27 +837,37 @@ mod tests {
             let mut reversed = ranges.clone();
             reversed.reverse();
             let kept = |ranges: &[(i128, i128)], indices: Option<Vec<usize>>| {
-                indices.map(|indices| {
-                    let mut kept: Vec<_> = indices.into_iter().map(|at| ranges[at]).collect();
-                    kept.sort_unstable();
-                    kept
-                })
+                indices
+                    .map(|indices| {
+                        let mut kept = indices
+                            .into_iter()
+                            .map(|at| {
+                                ranges
+                                    .get(at)
+                                    .copied()
+                                    .ok_or_else(|| TestCaseError::fail(format!("no range {at}")))
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        kept.sort_unstable();
+                        Ok::<_, TestCaseError>(kept)
+                    })
+                    .transpose()
             };
-            let forward = kept(&ranges, majority(&ranges));
-            prop_assert_eq!(&forward, &kept(&reversed, majority(&reversed)));
+            let forward = kept(&ranges, majority(&ranges))?;
+            prop_assert_eq!(&forward, &kept(&reversed, majority(&reversed))?);
             // The most ranges any point is in.
             let most = ranges
                 .iter()
                 .map(|&(low, _)| ranges.iter().filter(|r| r.0 <= low && low <= r.1).count())
                 .max()
-                .unwrap();
+                .unwrap_or_default();
             match forward {
                 Some(kept) => {
                     prop_assert_eq!(kept.len(), most);
                     prop_assert!(most * 2 > ranges.len());
-                    let low = kept.iter().map(|r| r.0).max().unwrap();
-                    let high = kept.iter().map(|r| r.1).min().unwrap();
-                    prop_assert!(low <= high);
+                    let low = kept.iter().map(|r| r.0).max();
+                    let high = kept.iter().map(|r| r.1).min();
+                    prop_assert!(low.is_some() && low <= high);
                 }
                 None => prop_assert!(most * 2 <= ranges.len()),
             }
@@ -879,8 +891,11 @@ mod tests {
 
         #[test]
         fn the_intersection_is_inside_every_range(samples in samples()) {
-            let low = samples.iter().map(|s| range(s).0).max().unwrap();
-            let high = samples.iter().map(|s| range(s).1).min().unwrap();
+            let lows = samples.iter().map(|s| range(s).0);
+            let highs = samples.iter().map(|s| range(s).1);
+            let (Some(low), Some(high)) = (lows.max(), highs.min()) else {
+                return Err(TestCaseError::fail("no samples"));
+            };
             match intersect(&samples) {
                 Ok(met) => {
                     prop_assert!(low <= high);
@@ -913,8 +928,8 @@ mod tests {
             origin_matches: bool,
         ) {
             let mut bytes = bytes;
-            if origin_matches && bytes.len() >= 32 {
-                bytes[24..32].copy_from_slice(&to_ntp(sent).to_be_bytes());
+            if origin_matches && let Some(origin) = bytes.get_mut(24..32) {
+                origin.copy_from_slice(&to_ntp(sent).to_be_bytes());
             }
             let _ = answer(&bytes, sent, received);
         }
@@ -976,24 +991,26 @@ mod tests {
     }
 
     #[test]
-    fn a_reply_gives_the_offset_and_the_root_distance() {
+    fn a_reply_gives_the_offset_and_the_root_distance() -> TestResult {
         // The server is 5 s ahead; the request takes 10 ms out and 30 ms
         // back, and the server holds it 2 ms.
         let ms = 1_000_000;
         let server = 5_000 * ms;
         let packet = reply(NOW, NOW + server + 10 * ms, NOW + server + 12 * ms);
-        let sample = answer(&packet, NOW, NOW + 42 * ms).unwrap().sample;
+        let sample = answer(&packet, NOW, NOW + 42 * ms)?.sample;
         // ((10 + 5000) + (5012 - 42)) / 2 = 4990 ms, the round trip is
         // 42 - 2 = 40 ms, and the root delay and dispersion are 0.5 s and 1 s.
         assert!((sample.offset - 4_990 * ms as i64).abs() <= 1);
         assert!(sample.bound.abs_diff(20 * ms + 250 * ms + 1_000 * ms) <= 1);
+        Ok(())
     }
 
     #[test]
-    fn a_reply_whose_clock_ran_backwards_has_no_negative_round_trip() {
+    fn a_reply_whose_clock_ran_backwards_has_no_negative_round_trip() -> TestResult {
         let packet = reply(NOW, NOW + 50, NOW + 100);
-        let sample = answer(&packet, NOW, NOW + 10).unwrap().sample;
+        let sample = answer(&packet, NOW, NOW + 10)?.sample;
         assert_eq!(sample.bound, 250_000_000 + 1_000_000_000);
+        Ok(())
     }
 
     #[test]
@@ -1010,15 +1027,16 @@ mod tests {
     }
 
     #[test]
-    fn a_reply_carries_the_leap_second_it_announces() {
-        let leap = |indicator: u8| {
+    fn a_reply_carries_the_leap_second_it_announces() -> TestResult {
+        let leap = |indicator: u8| -> TestResult<Option<Leap>> {
             let mut packet = reply(NOW, NOW, NOW);
             packet[0] = indicator << 6 | 0x24;
-            answer(&packet, NOW, NOW).unwrap().leap
+            Ok(answer(&packet, NOW, NOW)?.leap)
         };
-        assert_eq!(leap(0), None);
-        assert_eq!(leap(1), Some(Leap::Insert));
-        assert_eq!(leap(2), Some(Leap::Delete));
+        assert_eq!(leap(0)?, None);
+        assert_eq!(leap(1)?, Some(Leap::Insert));
+        assert_eq!(leap(2)?, Some(Leap::Delete));
+        Ok(())
     }
 
     #[test]
@@ -1135,8 +1153,11 @@ mod tests {
                 ANSWERS => {
                     // Each reply takes 100 ms to come, and carries its number.
                     self.simulation.pass(Duration::from_millis(100));
-                    reply[0] = self.replies.get();
-                    self.replies.set(reply[0] + 1);
+                    let Some(byte) = reply.first_mut() else {
+                        return Ok(0);
+                    };
+                    *byte = self.replies.get();
+                    self.replies.set(*byte + 1);
                     Ok(1)
                 }
                 REFUSES => Err(io::ErrorKind::ConnectionRefused.into()),
@@ -1149,7 +1170,7 @@ mod tests {
     }
 
     fn first(reply: &[u8]) -> Option<Result<u8, ClockError>> {
-        Some(Ok(reply[0]))
+        reply.first().map(|&byte| Ok(byte))
     }
 
     fn timed_out(asked: Result<u8, ClockError>) -> bool {
@@ -1161,10 +1182,11 @@ mod tests {
     }
 
     #[test]
-    fn a_silent_address_gives_the_next_its_share_of_the_time() {
+    fn a_silent_address_gives_the_next_its_share_of_the_time() -> TestResult {
         let simulation = Simulation::new();
-        assert_eq!(simulation.ask(&[SILENT, ANSWERS], first).unwrap(), 0);
+        assert_eq!(simulation.ask(&[SILENT, ANSWERS], first)?, 0);
         assert_eq!(simulation.waits(), [(SILENT, ms(500)), (ANSWERS, ms(500))]);
+        Ok(())
     }
 
     #[test]
@@ -1180,37 +1202,45 @@ mod tests {
     }
 
     #[test]
-    fn an_address_that_refuses_gives_way_at_once() {
+    fn an_address_that_refuses_gives_way_at_once() -> TestResult {
         let simulation = Simulation::new();
-        assert_eq!(simulation.ask(&[REFUSES, ANSWERS], first).unwrap(), 0);
+        assert_eq!(simulation.ask(&[REFUSES, ANSWERS], first)?, 0);
         // The refusal took none of the time, so the next has all of it.
         assert_eq!(
             simulation.waits(),
             [(REFUSES, ms(500)), (ANSWERS, ms(1_000))]
         );
+        Ok(())
     }
 
     #[test]
-    fn an_address_that_cant_be_reached_or_sent_to_gives_way() {
+    fn an_address_that_cant_be_reached_or_sent_to_gives_way() -> TestResult {
         let simulation = Simulation::new();
         let ports = [UNREACHABLE, UNSENDABLE, ANSWERS];
-        assert_eq!(simulation.ask(&ports, first).unwrap(), 0);
+        assert_eq!(simulation.ask(&ports, first)?, 0);
         assert_eq!(simulation.waits(), [(ANSWERS, ms(1_000))]);
         let failed = Simulation::new().ask(&[UNSENDABLE], first);
         assert!(
             matches!(failed, Err(ClockError::Io(failed)) if failed.kind() == io::ErrorKind::BrokenPipe)
         );
+        Ok(())
     }
 
     #[test]
-    fn a_reply_passed_over_leaves_the_time_left_for_the_next() {
+    fn a_reply_passed_over_leaves_the_time_left_for_the_next() -> TestResult {
         let simulation = Simulation::new();
-        let after_the_first = |reply: &[u8]| (reply[0] > 0).then_some(Ok(reply[0]));
-        assert_eq!(simulation.ask(&[ANSWERS], after_the_first).unwrap(), 1);
+        let after_the_first = |reply: &[u8]| {
+            reply
+                .first()
+                .filter(|&&byte| byte > 0)
+                .map(|&byte| Ok(byte))
+        };
+        assert_eq!(simulation.ask(&[ANSWERS], after_the_first)?, 1);
         assert_eq!(
             simulation.waits(),
             [(ANSWERS, ms(1_000)), (ANSWERS, ms(900))]
         );
+        Ok(())
     }
 
     #[test]
@@ -1320,7 +1350,7 @@ mod tests {
     }
 
     #[test]
-    fn a_nak_must_echo_the_requests_time_and_identifier() {
+    fn a_nak_must_echo_the_requests_time_and_identifier() -> TestResult {
         let mut header = reply(NOW, NOW, NOW);
         header[0] = 0xe4;
         header[1] = 0;
@@ -1330,23 +1360,27 @@ mod tests {
         assert!(!nak(&with([5; 32]), NOW, &[4; 32]));
         assert!(!nak(&header, NOW, &[4; 32]));
         assert!(!nak(&with([4; 32]), NOW + 1_000, &[4; 32]));
-        assert!(!nak(&with([4; 32])[..47], NOW, &[4; 32]));
+        assert!(!nak(&header[..47], NOW, &[4; 32]));
         let mut malformed = header.to_vec();
         malformed.extend([0, 1, 0, 3]);
         assert!(!nak(&malformed, NOW, &[4; 32]));
         for (at, byte) in [(0, 0xe3), (1, 2), (12, b'X')] {
             let mut other = with([4; 32]);
-            other[at] = byte;
+            *other.get_mut(at).ok_or("a short NAK")? = byte;
             assert!(!nak(&other, NOW, &[4; 32]), "{at}");
         }
+        Ok(())
     }
 
     #[test]
     fn a_bad_reply_is_refused() {
         let good = reply(NOW, NOW, NOW);
-        let refused = |packet: &[u8], why: &str| match answer(packet, NOW, NOW) {
-            Err(ClockError::Reply(reason)) => assert_eq!(reason, why),
-            other => panic!("{other:?}"),
+        let refused = |packet: &[u8], why: &str| {
+            let answered = answer(packet, NOW, NOW);
+            assert!(
+                matches!(&answered, Err(ClockError::Reply(reason)) if *reason == why),
+                "{answered:?}"
+            );
         };
         refused(&good[..47], "not 48 bytes");
         let mut client = good;
@@ -1366,24 +1400,22 @@ mod tests {
         kiss[1] = 0;
         refused(&kiss, "it answers another request");
         // Answered at 1970 and received at the end of u64 time.
-        match answer(&reply(NOW, 0, 0), NOW, u64::MAX) {
-            Err(ClockError::Reply(reason)) => assert_eq!(reason, "offset out of range"),
-            other => panic!("{other:?}"),
-        }
+        let answered = answer(&reply(NOW, 0, 0), NOW, u64::MAX);
+        assert!(
+            matches!(&answered, Err(ClockError::Reply(reason)) if *reason == "offset out of range"),
+            "{answered:?}"
+        );
     }
 
     #[test]
-    fn samples_meet_in_their_intersection() {
+    fn samples_meet_in_their_intersection() -> TestResult {
         let sample = |offset, bound| Sample { offset, bound };
         assert_eq!(
-            intersect(&[sample(100, 50), sample(130, 40)]).unwrap(),
+            intersect(&[sample(100, 50), sample(130, 40)])?,
             sample(120, 30)
         );
-        assert_eq!(intersect(&[sample(-7, 2)]).unwrap(), sample(-7, 2));
-        assert_eq!(
-            intersect(&[sample(0, 5), sample(10, 5)]).unwrap(),
-            sample(5, 0)
-        );
+        assert_eq!(intersect(&[sample(-7, 2)])?, sample(-7, 2));
+        assert_eq!(intersect(&[sample(0, 5), sample(10, 5)])?, sample(5, 0));
         assert_eq!(
             intersect(&[sample(0, 1), sample(3, 1), sample(1, 1)]).ok(),
             None
@@ -1393,15 +1425,14 @@ mod tests {
             intersect(&[sample(0, 4), sample(9, 4)]),
             Err(ClockError::Disagree)
         ));
+        Ok(())
     }
 
     #[test]
-    fn an_odd_width_rounds_the_bound_up() {
+    fn an_odd_width_rounds_the_bound_up() -> TestResult {
         let sample = |offset, bound| Sample { offset, bound };
         // [-3, 0]: the middle is -2 and the bound 2, which covers -4..=0.
-        assert_eq!(
-            intersect(&[sample(-1, 2), sample(-2, 2)]).unwrap(),
-            sample(-2, 2)
-        );
+        assert_eq!(intersect(&[sample(-1, 2), sample(-2, 2)])?, sample(-2, 2));
+        Ok(())
     }
 }

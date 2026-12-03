@@ -1,14 +1,5 @@
 //! A list that always holds at least one item.
 
-#![allow(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unreachable,
-    clippy::unwrap_used,
-    reason = "a test fails by panicking"
-)]
-
 use sungma::{non_empty::NonEmpty, nonempty};
 
 #[test]

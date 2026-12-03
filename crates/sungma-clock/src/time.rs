@@ -167,24 +167,28 @@ impl TimeSource for ManualTime {
 #[cfg(test)]
 mod tests {
     use std::{
-        sync::Mutex,
         thread,
         time::{Duration, Instant, SystemTime, UNIX_EPOCH},
     };
 
+    use parking_lot::Mutex;
+
     use super::*;
 
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
     /// A source whose monotonic clock reads from a script, one value per
-    /// read, with the system clock at 1,000.
-    struct Scripted(Mutex<Vec<u64>>);
+    /// read, with the system clock at 1,000. A read past the script's end
+    /// spoils it, so `left` is `None` from then on.
+    struct Scripted(Mutex<Option<Vec<u64>>>);
 
     impl Scripted {
         fn new(monotonic: &[u64]) -> Self {
-            Self(Mutex::new(monotonic.iter().rev().copied().collect()))
+            Self(Mutex::new(Some(monotonic.iter().rev().copied().collect())))
         }
 
-        fn left(&self) -> usize {
-            self.0.lock().unwrap().len()
+        fn left(&self) -> Option<usize> {
+            self.0.lock().as_ref().map(Vec::len)
         }
     }
 
@@ -194,7 +198,12 @@ mod tests {
         }
 
         fn monotonic(&self) -> u64 {
-            self.0.lock().unwrap().pop().unwrap()
+            let mut script = self.0.lock();
+            let next = script.as_mut().and_then(Vec::pop);
+            if next.is_none() {
+                *script = None;
+            }
+            next.unwrap_or_default()
         }
     }
 
@@ -210,7 +219,7 @@ mod tests {
     fn a_narrow_bracket_is_taken_at_once() {
         let time = Scripted::new(&[10, 10 + NARROW, 0, 0]);
         assert_eq!(time.moment(), moment(10 + NARROW / 2, NARROW));
-        assert_eq!(time.left(), 2);
+        assert_eq!(time.left(), Some(2));
     }
 
     #[test]
@@ -218,34 +227,38 @@ mod tests {
         let wide = 3 * NARROW;
         let time = Scripted::new(&[0, wide, 100, 100 + 2 * NARROW, 200, 200 + 2 * NARROW]);
         assert_eq!(time.moment(), moment(100 + NARROW, 2 * NARROW));
+        assert_eq!(time.left(), Some(0));
         let time = Scripted::new(&[0, wide, 100, 100 + wide, 200, 200 + 4 * NARROW]);
         assert_eq!(time.moment(), moment(wide / 2, wide));
+        assert_eq!(time.left(), Some(0));
         let time = Scripted::new(&[0, wide, 100, 100 + NARROW, 7, 7]);
         assert_eq!(time.moment(), moment(100 + NARROW / 2, NARROW));
-        assert_eq!(time.left(), 2);
+        assert_eq!(time.left(), Some(2));
     }
 
     #[test]
     fn a_monotonic_clock_read_out_of_order_has_no_uncertainty() {
         let time = Scripted::new(&[50, 40]);
         assert_eq!(bracket(&time), moment(50, 0));
+        assert_eq!(time.left(), Some(0));
     }
 
-    fn nanos(elapsed: Duration) -> u64 {
-        u64::try_from(elapsed.as_nanos()).unwrap()
+    fn nanos(elapsed: Duration) -> TestResult<u64> {
+        Ok(u64::try_from(elapsed.as_nanos())?)
     }
 
     #[test]
-    fn the_os_system_clock_reads_between_the_readings_around_it() {
-        let since = || nanos(SystemTime::now().duration_since(UNIX_EPOCH).unwrap());
-        let before = since();
+    fn the_os_system_clock_reads_between_the_readings_around_it() -> TestResult {
+        let since = || nanos(SystemTime::now().duration_since(UNIX_EPOCH)?);
+        let before = since()?;
         let wall = OsTime.wall();
-        let after = since();
+        let after = since()?;
         assert!(before <= wall && wall <= after, "{before} {wall} {after}");
+        Ok(())
     }
 
     #[test]
-    fn the_os_monotonic_clock_counts_nanoseconds_passing() {
+    fn the_os_monotonic_clock_counts_nanoseconds_passing() -> TestResult {
         let outer = Instant::now();
         let first = OsTime.monotonic();
         let inner = Instant::now();
@@ -257,8 +270,9 @@ mod tests {
         let around = outer.elapsed();
         // It counted at least the time between its readings, and no more
         // than the time around them.
-        assert!(nanos(within) <= counted, "{within:?} {counted}");
-        assert!(counted <= nanos(around), "{counted} {around:?}");
+        assert!(nanos(within)? <= counted, "{within:?} {counted}");
+        assert!(counted <= nanos(around)?, "{counted} {around:?}");
+        Ok(())
     }
 
     #[test]

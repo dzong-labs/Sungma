@@ -24,12 +24,18 @@ fn fact_to(factset: &str, computed: &str) -> Rewrite<RelationName> {
     }
 }
 
-fn union(operands: Vec<Rewrite<RelationName>>) -> Rewrite<RelationName> {
-    Union(NonEmpty::new(operands).expect("at least one operand"))
+fn union(
+    first: Rewrite<RelationName>,
+    rest: impl IntoIterator<Item = Rewrite<RelationName>>,
+) -> Rewrite<RelationName> {
+    Union(NonEmpty::with_rest(first, rest.into_iter().collect()))
 }
 
-fn intersection(operands: Vec<Rewrite<RelationName>>) -> Rewrite<RelationName> {
-    Intersection(NonEmpty::new(operands).expect("at least one operand"))
+fn intersection(
+    first: Rewrite<RelationName>,
+    rest: impl IntoIterator<Item = Rewrite<RelationName>>,
+) -> Rewrite<RelationName> {
+    Intersection(NonEmpty::with_rest(first, rest.into_iter().collect()))
 }
 
 fn exclusion(
@@ -58,27 +64,23 @@ pub fn valid() -> Vec<(&'static str, Rewrite<RelationName>, &'static str)> {
         ("(this)", This, "this"),
         ("((((a))))", a.clone(), "a"),
         ("this ! this", exclusion(This, This), "this ! this"),
-        ("this & this", intersection(vec![This, This]), "this & this"),
-        ("this|this", union(vec![This, This]), "this | this"),
-        ("a|b", union(vec![a.clone(), b.clone()]), "a | b"),
-        ("(a)|(b)", union(vec![a.clone(), b.clone()]), "a | b"),
+        ("this & this", intersection(This, [This]), "this & this"),
+        ("this|this", union(This, [This]), "this | this"),
+        ("a|b", union(a.clone(), [b.clone()]), "a | b"),
+        ("(a)|(b)", union(a.clone(), [b.clone()]), "a | b"),
         (
             "a | b & c | d",
-            union(vec![
-                a.clone(),
-                intersection(vec![b.clone(), c.clone()]),
-                d.clone(),
-            ]),
+            union(a.clone(), [intersection(b.clone(), [c.clone()]), d.clone()]),
             "a | b & c | d",
         ),
         (
             "a & b ! c & d",
-            intersection(vec![a.clone(), exclusion(b.clone(), c.clone()), d.clone()]),
+            intersection(a.clone(), [exclusion(b.clone(), c.clone()), d.clone()]),
             "a & b ! c & d",
         ),
         (
             "a ! b & c",
-            intersection(vec![exclusion(a.clone(), b.clone()), c.clone()]),
+            intersection(exclusion(a.clone(), b.clone()), [c.clone()]),
             "a ! b & c",
         ),
         (
@@ -93,45 +95,45 @@ pub fn valid() -> Vec<(&'static str, Rewrite<RelationName>, &'static str)> {
         ),
         (
             "(a | b) & c",
-            intersection(vec![union(vec![a.clone(), b.clone()]), c.clone()]),
+            intersection(union(a.clone(), [b.clone()]), [c.clone()]),
             "(a | b) & c",
         ),
         (
             "a & (b | c)",
-            intersection(vec![a.clone(), union(vec![b.clone(), c.clone()])]),
+            intersection(a.clone(), [union(b.clone(), [c.clone()])]),
             "a & (b | c)",
         ),
         (
             "(a & b) | c",
-            union(vec![intersection(vec![a.clone(), b.clone()]), c.clone()]),
+            union(intersection(a.clone(), [b.clone()]), [c.clone()]),
             "a & b | c",
         ),
         (
             "a | (b | c)",
-            union(vec![a.clone(), union(vec![b.clone(), c.clone()])]),
+            union(a.clone(), [union(b.clone(), [c.clone()])]),
             "a | (b | c)",
         ),
         (
             "(a & b) & c",
-            intersection(vec![intersection(vec![a.clone(), b.clone()]), c.clone()]),
+            intersection(intersection(a.clone(), [b.clone()]), [c.clone()]),
             "(a & b) & c",
         ),
         (
             "a ! (b & c)",
-            exclusion(a.clone(), intersection(vec![b.clone(), c.clone()])),
+            exclusion(a.clone(), intersection(b.clone(), [c.clone()])),
             "a ! (b & c)",
         ),
         (
             "(a | b) ! c",
-            exclusion(union(vec![a.clone(), b.clone()]), c.clone()),
+            exclusion(union(a.clone(), [b.clone()]), c.clone()),
             "(a | b) ! c",
         ),
         (
             "(a ! b) & (c ! d)",
-            intersection(vec![
+            intersection(
                 exclusion(a.clone(), b.clone()),
-                exclusion(c.clone(), d.clone()),
-            ]),
+                [exclusion(c.clone(), d.clone())],
+            ),
             "a ! b & c ! d",
         ),
         (
@@ -146,30 +148,25 @@ pub fn valid() -> Vec<(&'static str, Rewrite<RelationName>, &'static str)> {
         ),
         (
             "(p, a) & (p, b) | this",
-            union(vec![
-                intersection(vec![fact_to("p", "a"), fact_to("p", "b")]),
-                This,
-            ]),
+            union(intersection(fact_to("p", "a"), [fact_to("p", "b")]), [This]),
             "(p, a) & (p, b) | this",
         ),
         (
             "a ! b ! c & d ! a | b",
-            union(vec![
-                intersection(vec![
+            union(
+                intersection(
                     exclusion(exclusion(a.clone(), b.clone()), c.clone()),
-                    exclusion(d.clone(), a.clone()),
-                ]),
-                b.clone(),
-            ]),
+                    [exclusion(d.clone(), a.clone())],
+                ),
+                [b.clone()],
+            ),
             "a ! b ! c & d ! a | b",
         ),
         (
             "_a | a1 | _ | thisone | this_ | _this | THIS1",
             union(
-                ["_a", "a1", "_", "thisone", "this_", "_this", "THIS1"]
-                    .into_iter()
-                    .map(name)
-                    .collect(),
+                name("_a"),
+                ["a1", "_", "thisone", "this_", "_this", "THIS1"].map(name),
             ),
             "_a | a1 | _ | thisone | this_ | _this | THIS1",
         ),

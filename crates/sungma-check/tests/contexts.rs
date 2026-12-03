@@ -2,15 +2,6 @@
 //! rows Sungma didn't write, names an eventual read misses, and the
 //! versions it keeps parsed.
 
-#![allow(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unreachable,
-    clippy::unwrap_used,
-    reason = "a test fails by panicking"
-)]
-
 use std::sync::Arc;
 
 use sungma::{id::NamespaceId, revision::Revision};
@@ -30,7 +21,7 @@ use sungma_table::{
 use sungma_write::{
     store::{NamespaceWrite, NamespaceWriter},
     testkit::{
-        Parse, parse,
+        Parse, TestResult, parse,
         rows::{DOC, Memory, OWNER, Table, declared, declaring, owner, reader, writer},
     },
 };
@@ -40,8 +31,8 @@ fn memory() -> Memory {
 }
 
 /// Rows Sungma didn't write are refused when read.
-async fn a_row_sungma_did_not_write_is_refused<E: Table>(table: E) {
-    declared(&table).await;
+async fn a_row_sungma_did_not_write_is_refused<E: Table>(table: E) -> TestResult {
+    declared(&table).await?;
     let insert = |key: Key, item: Item| Work(vec![Step::Insert { key, item }]);
     let set = owner("a", "alice").subjectset;
     let partition = sungma_schema::facts::partition(&set);
@@ -65,7 +56,7 @@ async fn a_row_sungma_did_not_write_is_refused<E: Table>(table: E) {
             },
             sort,
         };
-        table.commit(insert(key, item)).await.unwrap();
+        table.commit(insert(key, item)).await?;
     }
     assert!(reader.subjects(&set, Revision(10)).await.is_err());
     let other = owner("b", "x").subjectset;
@@ -77,14 +68,14 @@ async fn a_row_sungma_did_not_write_is_refused<E: Table>(table: E) {
             sungma_schema::namespaces::latest_key(ghost),
             Item::new().with("document", Value::Text("{}".to_owned())),
         ))
-        .await
-        .unwrap();
+        .await?;
     assert!(reader.version(ghost, Revision(10)).await.is_err());
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_row_sungma_did_not_write_is_refused_on_the_memory_table() {
-    a_row_sungma_did_not_write_is_refused(memory()).await;
+async fn a_row_sungma_did_not_write_is_refused_on_the_memory_table() -> TestResult {
+    a_row_sungma_did_not_write_is_refused(memory()).await
 }
 
 /// A name reader that lags: it never finds a name by key, as an eventual
@@ -105,31 +96,32 @@ impl<E: Table> sungma_names::store::NameReader for Lagging<E> {
 /// A version read whose eventual name read misses a name reads it again
 /// strongly, since names are stored before the versions that use them.
 #[tokio::test]
-async fn a_version_read_that_misses_a_name_reads_it_again() {
+async fn a_version_read_that_misses_a_name_reads_it_again() -> TestResult {
     let table = memory();
-    declared(&table).await;
+    declared(&table).await?;
     let lagging = Lagging(NameRows::new(table.clone(), Consistency::Eventual));
     let reader = RowReader::new(table.clone(), lagging, parse as Parse, 16);
     let version = reader.version(DOC, Revision(1)).await;
     assert!(matches!(version, Ok(Some(_))), "{version:?}");
+    Ok(())
 }
 
 /// Check's reader keeps the versions it parsed, up to its capacity, and
 /// lets the oldest go first.
 #[tokio::test]
-async fn the_reader_keeps_parsed_versions_up_to_its_capacity() {
+async fn the_reader_keeps_parsed_versions_up_to_its_capacity() -> TestResult {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     let table = memory();
-    let first = declared(&table).await;
+    let first = declared(&table).await?;
     let writer = writer(&table, DevClock::default());
     let mut revisions = vec![first];
     for _ in 0..2 {
         let next = NamespaceWrite::NewVersion {
-            based_on: *revisions.last().unwrap(),
-            namespace: declaring(OWNER),
+            based_on: *revisions.last().ok_or("no revision")?,
+            namespace: declaring(OWNER)?,
         };
-        revisions.push(writer.write_namespace(DOC, next).await.unwrap());
+        revisions.push(writer.write_namespace(DOC, next).await?);
     }
     let parsed = Arc::new(AtomicUsize::new(0));
     let counting = {
@@ -147,7 +139,8 @@ async fn the_reader_keeps_parsed_versions_up_to_its_capacity() {
     );
     // The third version lets the first go, and the first is parsed again.
     for (at, parses) in [(0, 1), (1, 2), (0, 2), (2, 3), (1, 3), (0, 4)] {
-        let version = reader.version(DOC, revisions[at]).await.unwrap();
+        let revision = *revisions.get(at).ok_or("no such revision")?;
+        let version = reader.version(DOC, revision).await?;
         assert!(version.is_some(), "reading version {at}");
         assert_eq!(
             parsed.load(Ordering::Relaxed),
@@ -155,4 +148,5 @@ async fn the_reader_keeps_parsed_versions_up_to_its_capacity() {
             "reading version {at}"
         );
     }
+    Ok(())
 }

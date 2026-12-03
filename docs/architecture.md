@@ -50,7 +50,7 @@ Dependencies point one way, from the services down to the kernel:
 - **Every answer names a revision.** A check is answered at a revision, and a decision records it with the facts that proved it, so it can be replayed.
 - **Fail closed.** A subject is outside a subjectset unless a fact puts it there, and a namespace that names an undeclared relation or forms a cycle is refused.
 - **Bounded work.** Every input has a limit: request bodies, names, documents, rewrite nesting, subjectsets per check and rows per write.
-- **No panics in production code.** Failures are values, and lints deny `unwrap`, `expect`, `panic!` and indexing outside tests. `unsafe` is denied except for two Linux system calls that read the kernel clock.
+- **Failures are values.** Lints deny `unwrap`, `expect`, `panic!` and indexing, in tests as well as production code. `unsafe` is denied except for two Linux system calls that read the kernel clock.
 - **Injected time.** Revisions come from a `Clock`, and time from a `TimeSource`, so tests control both.
 - **The table knows nothing of meaning.** Each context owns its keys and shapes, and the store can change without the contexts changing.
 - **Tokens stay on the server.** Author's browser holds a session cookie, never a token.

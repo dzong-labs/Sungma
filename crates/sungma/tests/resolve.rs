@@ -1,19 +1,12 @@
 //! Resolving names to ids through a dictionary, and back.
 
-#![allow(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unreachable,
-    clippy::unwrap_used,
-    reason = "a test fails by panicking"
-)]
+use std::fmt::Display;
 
 use sungma::{
     graph::Fact,
     id::{NamespaceId, RelationId},
     name::{FactName, NamespaceName, RelationName, SubjectName},
-    namespace::{Constraint, Namespace},
+    namespace::{Constraint, Namespace, Problem},
     rewrite::Rewrite,
 };
 use sungma_names::store::NameWriter;
@@ -25,83 +18,95 @@ use sungma_names::{
 use sungma_node::testkit::World;
 use sungma_table::memory::MemorySequence;
 
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
 /// `file`, `folder` and `group`, and the relations `owner`, `parent`,
 /// `member` and `viewer`.
-async fn world() -> World {
+async fn world() -> TestResult<World> {
     let world = World::new();
     for namespace in ["file", "folder", "group"] {
-        world.intern(Pool::Namespaces, namespace).await;
+        world.intern(Pool::Namespaces, namespace).await?;
     }
     for relation in ["owner", "parent", "member", "viewer"] {
-        world.intern(Pool::Relations, relation).await;
+        world.intern(Pool::Relations, relation).await?;
     }
-    world
+    Ok(world)
 }
 
-fn fact(subjectset: &str, subject: SubjectName) -> FactName {
-    FactName {
-        subjectset: subjectset.parse().unwrap(),
+fn fact(subjectset: &str, subject: SubjectName) -> TestResult<FactName> {
+    Ok(FactName {
+        subjectset: subjectset.parse()?,
         subject,
-    }
+    })
 }
 
-fn subjects() -> [SubjectName; 3] {
-    [
-        SubjectName::Identity("alice".parse().unwrap()),
-        SubjectName::Resource("folder:root".parse().unwrap()),
-        SubjectName::Subjectset("group:eng#member".parse().unwrap()),
-    ]
+fn subjects() -> TestResult<[SubjectName; 3]> {
+    Ok([
+        SubjectName::Identity("alice".parse()?),
+        SubjectName::Resource("folder:root".parse()?),
+        SubjectName::Subjectset("group:eng#member".parse()?),
+    ])
+}
+
+/// The id `ids` pairs with `name`.
+fn found<N: PartialEq + Display, I: Copy>(ids: &[(N, I)], name: &N) -> TestResult<I> {
+    let (_, id) = ids
+        .iter()
+        .find(|(n, _)| n == name)
+        .ok_or_else(|| format!("{name} wasn't resolved"))?;
+    Ok(*id)
+}
+
+fn listed(problems: Vec<Problem>) -> String {
+    format!("{problems:?}")
 }
 
 #[tokio::test]
-async fn a_fact_resolves_to_ids_and_back_to_its_names() {
-    let world = world().await;
+async fn a_fact_resolves_to_ids_and_back_to_its_names() -> TestResult {
+    let world = world().await?;
     let dictionary = world.names();
-    for subject in subjects() {
-        let name = fact("file:readme#viewer", subject);
+    for subject in subjects()? {
+        let name = fact("file:readme#viewer", subject)?;
         let Fact {
             subjectset,
             subject,
-        } = resolve::fact(dictionary, &name).await.unwrap();
+        } = resolve::fact(dictionary, &name).await?;
         assert_eq!(
-            resolve::subjectset_name(dictionary, &subjectset)
-                .await
-                .unwrap(),
+            resolve::subjectset_name(dictionary, &subjectset).await?,
             name.subjectset
         );
         assert_eq!(
-            resolve::subject_name(dictionary, &subject).await.unwrap(),
+            resolve::subject_name(dictionary, &subject).await?,
             name.subject
         );
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn a_name_never_interned_is_unknown() {
-    let world = world().await;
+async fn a_name_never_interned_is_unknown() -> TestResult {
+    let world = world().await?;
     let dictionary = world.names();
+    let [alice, ..] = subjects()?;
     let cases = [
         (
-            fact("user:a#owner", subjects()[0].clone()),
-            UnknownName::Namespace("user".parse().unwrap()),
+            fact("user:a#owner", alice.clone())?,
+            UnknownName::Namespace("user".parse()?),
         ),
         (
-            fact("file:a#editor", subjects()[0].clone()),
-            UnknownName::Relation("editor".parse().unwrap()),
+            fact("file:a#editor", alice)?,
+            UnknownName::Relation("editor".parse()?),
         ),
         (
-            fact(
-                "file:a#owner",
-                SubjectName::Resource("user:a".parse().unwrap()),
-            ),
-            UnknownName::Namespace("user".parse().unwrap()),
+            fact("file:a#owner", SubjectName::Resource("user:a".parse()?))?,
+            UnknownName::Namespace("user".parse()?),
         ),
         (
             fact(
                 "file:a#owner",
-                SubjectName::Subjectset("group:eng#admin".parse().unwrap()),
-            ),
-            UnknownName::Relation("admin".parse().unwrap()),
+                SubjectName::Subjectset("group:eng#admin".parse()?),
+            )?,
+            UnknownName::Relation("admin".parse()?),
         ),
     ];
     for (name, unknown) in cases {
@@ -110,23 +115,36 @@ async fn a_name_never_interned_is_unknown() {
             matches!(&resolved, Err(ResolveError::Unknown(found)) if *found == unknown),
             "{name}: {resolved:?}"
         );
-        assert_eq!(resolve::known(resolved).unwrap(), None, "{name}");
+        assert_eq!(resolve::known(resolved)?, None, "{name}");
     }
+    Ok(())
 }
 
 #[tokio::test]
-async fn an_id_with_no_name_or_a_stored_non_name_fails_as_the_store() {
-    let world = world().await;
+async fn an_id_with_no_name_or_a_stored_non_name_fails_as_the_store() -> TestResult {
+    let world = world().await?;
     let table = world.node().table();
     NameRowWriter::new(table, table, MemorySequence::new())
         .insert_if_absent(Pool::Relations, "Not a name!", 1000)
-        .await
-        .unwrap();
+        .await?;
     let dictionary = world.names();
     let missing = resolve::namespace_name(dictionary, NamespaceId(999)).await;
-    assert!(missing.unwrap_err().0.contains("999"));
+    assert!(
+        missing
+            .err()
+            .ok_or("a missing id was named")?
+            .0
+            .contains("999")
+    );
     let malformed = resolve::relation_name(dictionary, RelationId(1000)).await;
-    assert!(malformed.unwrap_err().0.contains("Not a name!"));
+    assert!(
+        malformed
+            .err()
+            .ok_or("a non-name was read")?
+            .0
+            .contains("Not a name!")
+    );
+    Ok(())
 }
 
 #[tokio::test]
@@ -137,57 +155,45 @@ async fn a_store_failure_is_not_an_unknown_name() {
 }
 
 #[tokio::test]
-async fn a_namespace_gets_its_relation_names_back() {
-    let world = world().await;
+async fn a_namespace_gets_its_relation_names_back() -> TestResult {
+    let world = world().await?;
     let dictionary = world.names();
-    let named = |name: &str| name.parse::<RelationName>().unwrap();
-    let folder = "folder".parse::<NamespaceName>().unwrap();
+    let named = |name: &str| name.parse::<RelationName>();
+    let folder = "folder".parse::<NamespaceName>()?;
     let namespace = Namespace::new(vec![
-        (named("owner"), Rewrite::This, vec![Constraint::Identity]),
+        (named("owner")?, Rewrite::This, vec![Constraint::Identity]),
         (
-            named("parent"),
+            named("parent")?,
             Rewrite::This,
             vec![
                 Constraint::Resource(folder.clone()),
-                Constraint::Subjectset(folder, named("owner")),
+                Constraint::Subjectset(folder, named("owner")?),
             ],
         ),
         (
-            named("viewer"),
+            named("viewer")?,
             Rewrite::Union(sungma::nonempty![
-                Rewrite::Computed(named("owner")),
+                Rewrite::Computed(named("owner")?),
                 Rewrite::FactTo {
-                    factset: named("parent"),
-                    computed: named("member"),
+                    factset: named("parent")?,
+                    computed: named("member")?,
                 },
             ]),
             vec![],
         ),
     ])
-    .unwrap();
+    .map_err(listed)?;
     let mut ids = Vec::new();
     for name in namespace.names() {
-        ids.push((
-            name.clone(),
-            resolve::relation(dictionary, name).await.unwrap(),
-        ));
+        ids.push((name.clone(), resolve::relation(dictionary, name).await?));
     }
     let mut namespace_ids = Vec::new();
     for name in namespace.namespaces() {
-        namespace_ids.push((
-            name.clone(),
-            resolve::namespace(dictionary, name).await.unwrap(),
-        ));
+        namespace_ids.push((name.clone(), resolve::namespace(dictionary, name).await?));
     }
-    let interned = namespace
-        .map(
-            |name| ids.iter().find(|(n, _)| n == name).unwrap().1,
-            |name| namespace_ids.iter().find(|(n, _)| n == name).unwrap().1,
-        )
-        .unwrap();
-    let back = resolve::namespace_names(dictionary, &interned)
-        .await
-        .unwrap();
+    let interned =
+        namespace.try_map(|name| found(&ids, name), |name| found(&namespace_ids, name))?;
+    let back = resolve::namespace_names(dictionary, &interned).await?;
     let relations = |namespace: &Namespace<RelationName, NamespaceName>| {
         namespace
             .relations()
@@ -198,8 +204,9 @@ async fn a_namespace_gets_its_relation_names_back() {
             .collect::<Vec<_>>()
     };
     assert_eq!(relations(&back), relations(&namespace));
-    let resolved = resolve::namespace(dictionary, &"file".parse::<NamespaceName>().unwrap()).await;
+    let resolved = resolve::namespace(dictionary, &"file".parse::<NamespaceName>()?).await;
     assert!(resolved.is_ok());
+    Ok(())
 }
 
 fn identities() -> Vec<Constraint<NamespaceName, RelationName>> {
@@ -207,40 +214,42 @@ fn identities() -> Vec<Constraint<NamespaceName, RelationName>> {
 }
 
 #[test]
-fn a_namespace_names_each_relation_once_in_the_order_met() {
-    let named = |name: &str| name.parse::<RelationName>().unwrap();
+fn a_namespace_names_each_relation_once_in_the_order_met() -> TestResult {
+    let named = |name: &str| name.parse::<RelationName>();
     let namespace = Namespace::new(vec![
         (
-            named("viewer"),
+            named("viewer")?,
             Rewrite::Exclusion(
                 Box::new(Rewrite::Intersection(sungma::nonempty![
-                    Rewrite::Computed(named("owner")),
+                    Rewrite::Computed(named("owner")?),
                     Rewrite::FactTo {
-                        factset: named("parent"),
-                        computed: named("viewer"),
+                        factset: named("parent")?,
+                        computed: named("viewer")?,
                     },
                 ])),
-                Box::new(Rewrite::Computed(named("banned"))),
+                Box::new(Rewrite::Computed(named("banned")?)),
             ),
             vec![],
         ),
-        (named("owner"), Rewrite::This, identities()),
-        (named("parent"), Rewrite::This, identities()),
-        (named("banned"), Rewrite::This, identities()),
+        (named("owner")?, Rewrite::This, identities()),
+        (named("parent")?, Rewrite::This, identities()),
+        (named("banned")?, Rewrite::This, identities()),
     ])
-    .unwrap();
+    .map_err(listed)?;
     let names: Vec<&str> = namespace.names().iter().map(|name| name.as_str()).collect();
     assert_eq!(names, ["viewer", "owner", "parent", "banned"]);
+    Ok(())
 }
 
 #[test]
-fn a_fact_name_reads_as_the_string_form() {
-    let [identity, resource, subjectset] = subjects();
+fn a_fact_name_reads_as_the_string_form() -> TestResult {
+    let [identity, resource, subjectset] = subjects()?;
     for (subject, text) in [
         (identity, "file:readme#viewer@alice"),
         (resource, "file:readme#viewer@folder:root"),
         (subjectset, "file:readme#viewer@group:eng#member"),
     ] {
-        assert_eq!(fact("file:readme#viewer", subject).to_string(), text);
+        assert_eq!(fact("file:readme#viewer", subject)?.to_string(), text);
     }
+    Ok(())
 }

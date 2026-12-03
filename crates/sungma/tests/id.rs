@@ -1,14 +1,5 @@
 //! Ids print bare, for messages whose names aren't at hand.
 
-#![allow(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unreachable,
-    clippy::unwrap_used,
-    reason = "a test fails by panicking"
-)]
-
 use sungma::id::{NamespaceId, RelationId};
 
 #[test]

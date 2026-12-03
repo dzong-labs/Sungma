@@ -52,6 +52,8 @@ mod tests {
 
     use super::*;
 
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
     fn from(vars: &[(&str, &str)]) -> Result<Settings, Missing> {
         let vars: HashMap<String, String> = vars
             .iter()
@@ -67,8 +69,8 @@ mod tests {
     ];
 
     #[test]
-    fn the_required_settings_alone_take_the_defaults() {
-        let settings = from(&REQUIRED).unwrap();
+    fn the_required_settings_alone_take_the_defaults() -> TestResult {
+        let settings = from(&REQUIRED)?;
         assert_eq!(settings.addr, "127.0.0.1:8090");
         assert_eq!(settings.provider, "your organization");
         assert_eq!(settings.bff.issuer, "http://localhost:8080/auth/v1");
@@ -79,20 +81,22 @@ mod tests {
         assert_eq!(settings.bff.sign_in_page, "/signin");
         assert_eq!(settings.bff.timeout, Duration::from_secs(10));
         assert_eq!(settings.bff.idle, Duration::from_secs(3600));
+        Ok(())
     }
 
     #[test]
-    fn set_settings_replace_the_defaults() {
+    fn set_settings_replace_the_defaults() -> TestResult {
         let mut vars = REQUIRED.to_vec();
         vars.extend([
             ("SUNGMA_AUTHOR_ADDR", "0.0.0.0:80"),
             ("SUNGMA_AUTHOR_ORIGIN", "https://author.example.com"),
             ("SUNGMA_AUTHOR_PROVIDER", "Okta"),
         ]);
-        let settings = from(&vars).unwrap();
+        let settings = from(&vars)?;
         assert_eq!(settings.addr, "0.0.0.0:80");
         assert_eq!(settings.bff.origin, "https://author.example.com");
         assert_eq!(settings.provider, "Okta");
+        Ok(())
     }
 
     #[test]

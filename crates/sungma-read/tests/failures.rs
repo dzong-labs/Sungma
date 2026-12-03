@@ -1,14 +1,5 @@
 //! A store that fails is 502.
 
-#![allow(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unreachable,
-    clippy::unwrap_used,
-    reason = "a test fails by panicking"
-)]
-
 mod common;
 
 use std::sync::Arc;
@@ -23,7 +14,7 @@ use sungma_table::{
     read::{Consistency, ItemReader, Query},
 };
 
-use common::post;
+use common::{TestResult, message, post};
 
 /// A store that is down.
 #[derive(Clone, Copy)]
@@ -44,7 +35,7 @@ impl ItemReader for Down {
 }
 
 #[tokio::test]
-async fn a_store_that_fails_is_a_bad_gateway() {
+async fn a_store_that_fails_is_a_bad_gateway() -> TestResult {
     let app = router(Arc::new(AppState::new(sungma_node::names(&Down), Down)));
     for (path, body) in [
         (
@@ -53,11 +44,9 @@ async fn a_store_that_fails_is_a_bad_gateway() {
         ),
         ("/namespaces/read", json!({ "namespace": "file" })),
     ] {
-        let (status, reply) = post(&app, path, body.clone()).await;
+        let (status, reply) = post(&app, path, body.clone()).await?;
         assert_eq!(status, StatusCode::BAD_GATEWAY, "{path}: {body}");
-        assert!(
-            reply["error"].as_str().unwrap().contains("down"),
-            "{path}: {reply}"
-        );
+        assert!(message(&reply)?.contains("down"), "{path}: {reply}");
     }
+    Ok(())
 }

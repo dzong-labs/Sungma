@@ -47,8 +47,8 @@ unsafe_code = "deny"
 # cargo-fuzz builds with --cfg fuzzing, which exposes the fuzz entry points.
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
 
-# Production code doesn't panic: failures are values. Tests may, as
-# clippy.toml and the tests' own attributes allow.
+# No code panics, tests included: failures are values, and tests return
+# Result and propagate with ?. assert! and its kin are how a test fails.
 [workspace.lints.clippy]
 expect_used = "deny"
 get_unwrap = "deny"

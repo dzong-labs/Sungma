@@ -1,15 +1,6 @@
 //! The `sungma-read` binary's arguments and stores. Each run is given an
 //! address it can't bind, so none starts a server.
 
-#![allow(
-    clippy::expect_used,
-    clippy::indexing_slicing,
-    clippy::panic,
-    clippy::unreachable,
-    clippy::unwrap_used,
-    reason = "a test fails by panicking"
-)]
-
 use std::process::{Command, Output};
 
 use sungma_dynamodb::{Table, local};
@@ -17,13 +8,15 @@ use sungma_dynamodb::{Table, local};
 /// What a run that got as far as binding reports.
 const UNBOUND: &str = "invalid socket address";
 
-fn run(args: &[&str], env: &[(&str, &str)]) -> Output {
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+fn run(args: &[&str], env: &[(&str, &str)]) -> TestResult<Output> {
     let mut command = Command::new(env!("CARGO_BIN_EXE_sungma-read"));
     command
         .args(args)
         .env("SUNGMA_ADDR", "not an address")
         .env_remove("SUNGMA_DYNAMODB_URL");
-    command.envs(env.iter().copied()).output().unwrap()
+    Ok(command.envs(env.iter().copied()).output()?)
 }
 
 fn stderr(output: &Output) -> String {
@@ -39,30 +32,34 @@ fn dynamodb_url() -> Option<String> {
 }
 
 #[test]
-fn the_server_takes_no_arguments() {
-    let output = run(&["facts.json"], &[]);
+fn the_server_takes_no_arguments() -> TestResult {
+    let output = run(&["facts.json"], &[])?;
     assert!(!output.status.success());
     assert!(stderr(&output).contains("usage: sungma-read"));
+    Ok(())
 }
 
 #[test]
-fn the_server_starts_in_memory() {
-    let output = run(&[], &[]);
+fn the_server_starts_in_memory() -> TestResult {
+    let output = run(&[], &[])?;
     assert!(!output.status.success());
     let stderr = stderr(&output);
     assert!(stderr.contains(UNBOUND), "{stderr}");
+    Ok(())
 }
 
 /// Refuses a table that doesn't exist, and serves one that does.
 #[tokio::test]
-async fn the_server_runs_on_dynamodb_when_given_a_url() {
-    let Some(url) = dynamodb_url() else { return };
+async fn the_server_runs_on_dynamodb_when_given_a_url() -> TestResult {
+    let Some(url) = dynamodb_url() else {
+        return Ok(());
+    };
     let name = format!("sungma-read-{}", std::process::id());
     let env = [
         ("SUNGMA_DYNAMODB_URL", url.as_str()),
         ("SUNGMA_DYNAMODB_TABLE", name.as_str()),
     ];
-    let missing = run(&[], &env);
+    let missing = run(&[], &env)?;
     assert!(!missing.status.success());
     let stderr = stderr(&missing);
     assert!(stderr.contains("doesn't exist"), "{stderr}");
@@ -71,10 +68,11 @@ async fn the_server_runs_on_dynamodb_when_given_a_url() {
     Table::new(local(&url), name.clone())
         .create()
         .await
-        .unwrap_or_else(|error| {
-            panic!("DynamoDB Local at {url} refused a table; run scripts/dynamodb.sh: {error}")
-        });
-    let output = run(&[], &env);
+        .map_err(|error| {
+            format!("DynamoDB Local at {url} refused a table; run scripts/dynamodb.sh: {error}")
+        })?;
+    let output = run(&[], &env)?;
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains(UNBOUND), "{stderr}");
+    Ok(())
 }
