@@ -2,6 +2,7 @@
 name = "sungma-schema"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 sungma.workspace = true
@@ -9,3 +10,6 @@ sungma-table.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt"] }
+
+[lints]
+workspace = true

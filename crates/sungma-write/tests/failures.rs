@@ -1,6 +1,15 @@
 //! Failures outside the caller's control: a store or a clock that fails
 //! is 502, and a write past Sungma's own limits is 500.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    reason = "a test fails by panicking"
+)]
+
 mod common;
 
 use std::{ops::Range, sync::Arc};

@@ -100,6 +100,7 @@ impl TimeSource for OsTime {
 }
 
 #[cfg(target_os = "linux")]
+#[expect(unsafe_code, reason = "CLOCK_BOOTTIME has no safe wrapper in std")]
 fn boottime() -> u64 {
     // SAFETY: `timespec` holds only integers, so all zeros is a valid value.
     let mut now: libc::timespec = unsafe { std::mem::zeroed() };

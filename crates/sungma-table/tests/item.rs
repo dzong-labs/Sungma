@@ -1,6 +1,15 @@
 //! Reading an item's attributes: each as its kind, missing, or refused
 //! when it holds another kind.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    reason = "a test fails by panicking"
+)]
+
 use std::collections::BTreeMap;
 
 use sungma_table::item::{Item, Value};

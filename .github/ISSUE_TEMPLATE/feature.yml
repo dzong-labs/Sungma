@@ -1,0 +1,31 @@
+name: Feature request
+description: A concrete change you'd like Sungma to make.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        An idea that isn't concrete yet is better started in [Discussions](https://github.com/dzong-labs/Sungma/discussions). Check the [roadmap](https://github.com/dzong-labs/Sungma/blob/main/docs/roadmap.md) first: it lists what's planned and what isn't.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you're trying to do, and why Sungma can't do it today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: The change you propose
+      description: How Sungma would behave, including any change to the documents or the API.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+  - type: textarea
+    id: security
+    attributes:
+      label: Security
+      description: Does this let any input, such as a client, a browser or a document, control more than it does today? See the threat model in docs/notes/threat-model.md.

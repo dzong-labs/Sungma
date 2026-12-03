@@ -1,6 +1,15 @@
 //! `POST /check` against the docs namespaces and facts from the core's
 //! fixtures, and against stores that fail.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    reason = "a test fails by panicking"
+)]
+
 use std::sync::Arc;
 
 use axum::{

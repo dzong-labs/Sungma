@@ -1,6 +1,15 @@
 //! The write and Check contexts over the memory table run the tests every
 //! store runs.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    reason = "a test fails by panicking"
+)]
+
 use sungma_table::memory::{MemorySequence, MemoryTable};
 use sungma_write::testkit::Contexts;
 

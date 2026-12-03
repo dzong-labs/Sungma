@@ -2,6 +2,7 @@
 name = "sungma-write"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [features]
 # The tests every store runs: see `testkit`.
@@ -44,3 +45,6 @@ sungma-node = { workspace = true, features = ["testkit"] }
 sungma-read = { workspace = true, features = ["http"] }
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
 tower = { workspace = true, features = ["util"] }
+
+[lints]
+workspace = true

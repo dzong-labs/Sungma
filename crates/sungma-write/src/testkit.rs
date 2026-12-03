@@ -5,6 +5,15 @@
 //! versions are stamped from a counting clock that starts at 1, as
 //! `DevClock` counts.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    reason = "a test fails by panicking"
+)]
+
 pub mod rows;
 
 use std::{collections::HashSet, future::Future, sync::Arc};

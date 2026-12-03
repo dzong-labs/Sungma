@@ -393,14 +393,16 @@ fn encode(kind: u16, length: u16, body: &[u8]) -> Vec<u8> {
 pub(crate) fn fields(bytes: &[u8]) -> Option<Vec<(usize, u16, &[u8])>> {
     let mut fields = Vec::new();
     let mut rest = bytes;
-    while let Some(header) = rest.first_chunk::<4>() {
-        let kind = u16::from_be_bytes([header[0], header[1]]);
-        let length = usize::from(u16::from_be_bytes([header[2], header[3]]));
+    while let Some((&[kind_high, kind_low, length_high, length_low], after_header)) =
+        rest.split_first_chunk::<4>()
+    {
+        let kind = u16::from_be_bytes([kind_high, kind_low]);
+        let length = usize::from(u16::from_be_bytes([length_high, length_low]));
         if length < 4 || length % 4 != 0 {
             return None;
         }
-        let (field, after) = rest.split_at_checked(length)?;
-        fields.push((bytes.len() - rest.len(), kind, &field[4..]));
+        let (body, after) = after_header.split_at_checked(length - 4)?;
+        fields.push((bytes.len() - rest.len(), kind, body));
         rest = after;
     }
     rest.is_empty().then_some(fields)
@@ -503,7 +505,7 @@ impl Association {
         if !echoed {
             return None;
         }
-        let plaintext = open(&self.s2c, body, &reply[..48 + at])?;
+        let plaintext = open(&self.s2c, body, reply.get(..48 + at)?)?;
         for (_, kind, cookie) in fields(&plaintext)? {
             if kind == COOKIE
                 && let Some(cookie) = Cookie::new(cookie.to_vec())

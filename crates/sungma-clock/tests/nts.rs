@@ -1,6 +1,15 @@
 //! NTS end to end: key exchange over TLS 1.3, then authenticated NTP,
 //! against servers simulated on the loopback interface.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    reason = "a test fails by panicking"
+)]
+
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     io::{self, Read, Write},

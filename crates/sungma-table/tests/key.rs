@@ -1,5 +1,14 @@
 //! Keys encode so they sort as their parts do, and read back unambiguously.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    reason = "a test fails by panicking"
+)]
+
 use proptest::prelude::*;
 use sungma_table::key::{Key, Parts, encode};
 

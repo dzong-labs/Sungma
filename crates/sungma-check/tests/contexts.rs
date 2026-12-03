@@ -2,6 +2,15 @@
 //! rows Sungma didn't write, names an eventual read misses, and the
 //! versions it keeps parsed.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    reason = "a test fails by panicking"
+)]
+
 use std::sync::Arc;
 
 use sungma::{id::NamespaceId, revision::Revision};

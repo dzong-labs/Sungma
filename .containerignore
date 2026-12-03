@@ -1,0 +1,11 @@
+.git
+.github
+docs
+target
+fuzz/target
+fuzz/corpus
+fuzz/artifacts
+mutants.out*
+**/*.secret
+.rauthy
+tmp

@@ -2,6 +2,7 @@
 name = "sungma-read"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [features]
 # The Read service's routes, on axum: see `http`.
@@ -40,3 +41,6 @@ sungma-read = { path = ".", features = ["server"] }
 sungma-write = { workspace = true, features = ["http"] }
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
 tower = { workspace = true, features = ["util"] }
+
+[lints]
+workspace = true

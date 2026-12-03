@@ -1,6 +1,15 @@
 //! The BFF against the fake identity provider, through a browser that
 //! keeps its cookie.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    reason = "a test fails by panicking"
+)]
+
 use std::{sync::Arc, time::Duration};
 
 use axum::{

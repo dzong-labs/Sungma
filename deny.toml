@@ -1,0 +1,45 @@
+# CI and the pre-push hook leave advisories to cargo audit:
+#
+#   cargo deny --locked check bans licenses sources
+
+[graph]
+# Sungma runs on Linux, so dependencies only other platforms pull in don't
+# count.
+targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
+all-features = true
+
+[licenses]
+# A dependency under any other license fails the check until someone reads
+# it and adds it here.
+allow = [
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unlicense",
+]
+confidence-threshold = 0.93
+exceptions = [
+    # Mozilla's root certificates, which are data rather than code.
+    { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
+]
+
+[bans]
+wildcards = "deny"
+# Two versions of one crate usually wait on an upstream release, so it
+# warns rather than fails.
+multiple-versions = "warn"
+deny = [
+    { crate = "native-tls", reason = "rustls is Sungma's TLS" },
+    { crate = "openssl", reason = "rustls is Sungma's TLS" },
+    { crate = "openssl-sys", reason = "rustls is Sungma's TLS" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

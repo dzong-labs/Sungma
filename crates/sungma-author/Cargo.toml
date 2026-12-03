@@ -2,6 +2,7 @@
 name = "sungma-author"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [features]
 # Author's binary, on a memory session store.
@@ -36,3 +37,6 @@ sungma-bff = { workspace = true, features = ["testkit"] }
 sungma-clock = { workspace = true, features = ["test-util"] }
 tokio = { workspace = true, features = ["macros", "process", "rt"] }
 tower-sessions = { version = "0.15.0", features = ["memory-store"] }
+
+[lints]
+workspace = true

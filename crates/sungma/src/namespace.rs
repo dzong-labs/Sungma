@@ -253,6 +253,10 @@ where
     }
 
     /// `None` when the namespace doesn't declare the relation.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "index holds each relation's position in relations"
+    )]
     pub fn rewrite(&self, relation: &R) -> Option<&Arc<Rewrite<R>>> {
         self.index
             .get(relation)
@@ -261,6 +265,10 @@ where
 
     /// The relation's constraints, in declaration order: empty when it's
     /// computed or the namespace doesn't declare it.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "index holds each relation's position in relations"
+    )]
     pub fn constraints(&self, relation: &R) -> &[Constraint<N, R>] {
         self.index
             .get(relation)
@@ -478,6 +486,10 @@ fn once<A: Eq + Hash + Clone, B: Clone, E>(
 /// declaration order. A relation's dangling targets are each reported once,
 /// and a cycle at the relation of its component the check meets first.
 /// `declared` holds each relation at its first declaration.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every position is below relations.len(), and a cycle starts and ends at its root"
+)]
 fn problems<R: Eq + Hash + Display, N: Eq + Hash + Display>(
     relations: &[Declared<R, N>],
     declared: &HashMap<R, usize>,
@@ -659,6 +671,10 @@ struct Components<'e> {
     cycles: Vec<Vec<usize>>,
 }
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every position is below edges.len(), the length of each table"
+)]
 impl<'e> Components<'e> {
     fn new(edges: &'e [Vec<usize>]) -> Self {
         Self {
@@ -734,6 +750,10 @@ impl<'e> Components<'e> {
 /// `members` of its component, so the search costs no more than the
 /// component. `None` when there's none: a lone relation that doesn't name
 /// itself.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every position is below edges.len()"
+)]
 fn cycle_through(
     edges: &[Vec<usize>],
     root: usize,

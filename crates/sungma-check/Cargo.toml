@@ -2,6 +2,7 @@
 name = "sungma-check"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [features]
 # The Check service's route, on axum: see `http`.
@@ -40,3 +41,6 @@ sungma-node = { workspace = true, features = ["testkit"] }
 sungma-write = { workspace = true, features = ["testkit"] }
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
 tower = { workspace = true, features = ["util"] }
+
+[lints]
+workspace = true

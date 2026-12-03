@@ -2,6 +2,7 @@
 name = "sungma"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 thiserror.workspace = true
@@ -14,3 +15,6 @@ sungma-names.workspace = true
 sungma-node = { workspace = true, features = ["testkit"] }
 sungma-write.workspace = true
 tokio = { workspace = true, features = ["macros", "rt"] }
+
+[lints]
+workspace = true

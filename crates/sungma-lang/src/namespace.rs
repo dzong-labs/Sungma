@@ -260,6 +260,10 @@ fn read(
         relations.push((name, rewrite, constraints));
     }
     let names: Vec<_> = relations.iter().map(|(name, ..)| name.clone()).collect();
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a problem's at is the position of one of the relations"
+    )]
     let mut report = |problems: Vec<Problem>| {
         for Problem { at, error } in problems {
             let kind = ErrorKind::Namespace(quoted(error));
@@ -879,6 +883,10 @@ impl<'l, 'a> Parser<'l, 'a> {
         Ok(rewrite)
     }
 
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "at never passes end, and end is below the lexemes' length"
+    )]
     fn peek(&self) -> Lexeme<'a> {
         let lexeme = self.lexemes[self.at];
         if self.at == self.end {
@@ -959,8 +967,8 @@ impl<'l, 'a> Parser<'l, 'a> {
     /// Whether the `(` just read opens `(factset, computed)`.
     fn peek_is_fact_to(&self) -> bool {
         matches!(
-            self.lexemes[self.at..self.end],
-            [
+            self.lexemes.get(self.at..self.end),
+            Some([
                 Lexeme {
                     token: Token::This | Token::Name,
                     ..
@@ -970,7 +978,7 @@ impl<'l, 'a> Parser<'l, 'a> {
                     ..
                 },
                 ..
-            ]
+            ])
         )
     }
 

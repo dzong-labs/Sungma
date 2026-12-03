@@ -1,6 +1,15 @@
 //! The tests every table passes, so a test of the memory table holds for
 //! DynamoDB too. Each takes a fresh, empty table.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    reason = "a test fails by panicking"
+)]
+
 use crate::{
     item::{Item, Value},
     key::{Key, encode},

@@ -2,6 +2,7 @@
 name = "sungma-dynamodb"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 aws-sdk-dynamodb.workspace = true
@@ -12,3 +13,6 @@ proptest.workspace = true
 sungma-write = { workspace = true, features = ["testkit"] }
 sungma-table = { workspace = true, features = ["testkit"] }
 tokio = { workspace = true, features = ["macros", "rt", "rt-multi-thread"] }
+
+[lints]
+workspace = true

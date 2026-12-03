@@ -1,5 +1,14 @@
 //! The DynamoDB table passes every table test, on DynamoDB Local.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    reason = "a test fails by panicking"
+)]
+
 mod common;
 
 use sungma_dynamodb::items::DynamoTable;
