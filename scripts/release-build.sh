@@ -12,15 +12,12 @@ here="$(pwd)"
 cargo_home="${CARGO_HOME:-$HOME/.cargo}"
 binaries=(sungma-check sungma-read sungma-write sungma-author)
 packages=()
-features=()
 for binary in "${binaries[@]}"; do
   packages+=(-p "$binary")
-  features+=("$binary/server")
 done
-features="$(IFS=,; echo "${features[*]}")"
 RUSTFLAGS="--remap-path-prefix=$here=/build --remap-path-prefix=$cargo_home=/cargo" \
   CFLAGS="-ffile-prefix-map=$here=/build -ffile-prefix-map=$cargo_home=/cargo" \
-  cargo build --release --locked --features "$features" "${packages[@]}"
+  cargo build --release --locked --features server "${packages[@]}"
 for binary in "${binaries[@]}"; do
   cp "target/release/$binary" "$out/$binary"
 done
