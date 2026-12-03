@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-#   scripts/dco.sh origin/main..HEAD
+# Fails unless every commit in the range, $1 (such as origin/main..HEAD),
+# is signed off by its author under the Developer Certificate of Origin:
+# a Signed-off-by trailer naming the commit's author, as `git commit -s`
+# or the prepare-commit-msg hook writes it. Merge commits are skipped.
 set -euo pipefail
 
 # CI sets DEPENDABOT_PR=true only on a pull request GitHub says Dependabot
-# opened. A commit's author is free text, so it never exempts a commit on
-# its own.
+# opened. There, and only there, Dependabot's own commits are exempt: a bot
+# can't certify the DCO. A commit's author is free text, so it never
+# exempts a commit on its own.
 dependabot='dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>'
 
 range="${1:?usage: scripts/dco.sh <revision range>}"
@@ -19,7 +23,8 @@ for commit in $commits; do
   if [ "${DEPENDABOT_PR:-}" = true ] && [ "$author" = "$dependabot" ]; then
     continue
   fi
-  # Read whole before grep, which would otherwise stop git with SIGPIPE.
+  # Read whole first: grep -q can exit early, and under pipefail git's
+  # SIGPIPE would report a signed commit as unsigned.
   signers=$(git log -1 --format='%(trailers:key=Signed-off-by,valueonly)' "$commit")
   if ! grep -Fxq "$author" <<< "$signers"; then
     echo "$(git log -1 --format='%h %s' "$commit"): no Signed-off-by: $author"
