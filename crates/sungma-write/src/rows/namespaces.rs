@@ -18,6 +18,7 @@ use sungma::{
     id::{NamespaceId, RelationId},
     name::{NamespaceName, RelationName},
     namespace::Namespace,
+    problems::Problems,
     revision::Revision,
     store::StoreError,
     version::{Constraints, Epochs},
@@ -229,6 +230,6 @@ fn references(
     if problems.is_empty() {
         Ok(())
     } else {
-        Err(NamespaceWriteError::References(problems))
+        Err(NamespaceWriteError::References(Problems(problems)))
     }
 }

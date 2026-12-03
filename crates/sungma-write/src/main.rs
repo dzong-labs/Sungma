@@ -107,9 +107,7 @@ where
         let namespaces = documents
             .iter()
             .map(|document| {
-                namespace::parse(document)
-                    .map(|document| (document.namespace, document.relations))
-                    .map_err(namespace::Refusal)
+                namespace::parse(document).map(|document| (document.namespace, document.relations))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let facts = fact::parse(facts)?;

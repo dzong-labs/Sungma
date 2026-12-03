@@ -50,10 +50,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use sungma::{name::NamespaceName, revision::Revision};
 use sungma_http::{Refused, Requests, Zookie, accept, failure};
-use sungma_lang::{
-    fact::WriteRequest,
-    namespace::{self, Refusal},
-};
+use sungma_lang::{fact::WriteRequest, namespace};
 use sungma_names::store::{InternError, Interner};
 
 use crate::{
@@ -189,12 +186,8 @@ where
         Err(refused) => return refused.reply(&request_id),
     };
     let parsed = |document: Box<RawValue>| {
-        namespace::parse(document.get()).map_err(|errors| {
-            Refused(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                Refusal(errors).to_string(),
-            )
-        })
+        namespace::parse(document.get())
+            .map_err(|refusal| Refused(StatusCode::UNPROCESSABLE_ENTITY, refusal.joined("; ")))
     };
     let (name, write) = match write {
         Write::Retire(name, based_on) => (name, NamespaceWrite::Retire { based_on }),

@@ -11,6 +11,7 @@ pub mod id;
 pub mod name;
 pub mod namespace;
 pub mod non_empty;
+pub mod problems;
 pub mod revision;
 pub mod rewrite;
 pub mod store;

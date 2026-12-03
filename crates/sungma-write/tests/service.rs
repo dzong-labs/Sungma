@@ -3,6 +3,7 @@
 use sungma::{
     name::{FactName, NamespaceName, RelationName, SubjectName},
     namespace::{Constraint, Namespace, NamespaceError},
+    problems::Problems,
     revision::Revision,
     rewrite::Rewrite,
     store::StoreError,
@@ -26,7 +27,7 @@ fn relations(names: &[&str]) -> TestResult<Namespace<RelationName, NamespaceName
         .iter()
         .map(|name| Ok((name.parse()?, Rewrite::This, vec![Constraint::Identity])))
         .collect::<TestResult<_>>()?;
-    Namespace::new(declared).map_err(|problems| format!("{problems:?}").into())
+    Ok(Namespace::new(declared)?)
 }
 
 fn owner(identity: &str) -> TestResult<FactName> {
@@ -308,11 +309,7 @@ async fn a_fact_its_relation_does_not_admit_is_named_as_the_caller_named_it() ->
 async fn constraints_are_interned_and_checked_against_other_namespaces() -> TestResult {
     let world = World::new();
     let service = NamespaceWriteService::new(world.node().interner(), world.node().writer());
-    let doc = |text: &str| -> TestResult<_> {
-        Ok(sungma_lang::namespace::parse(text)
-            .map_err(sungma_lang::namespace::Refusal)?
-            .relations)
-    };
+    let doc = |text: &str| -> TestResult<_> { Ok(sungma_lang::namespace::parse(text)?.relations) };
     let refused = service
         .write(
             &"file".parse()?,
@@ -321,7 +318,8 @@ async fn constraints_are_interned_and_checked_against_other_namespaces() -> Test
             )?),
         )
         .await;
-    let Err(NamespaceWriteServiceError::Write(NamespaceWriteError::References(problems))) = refused
+    let Err(NamespaceWriteServiceError::Write(NamespaceWriteError::References(Problems(problems)))) =
+        refused
     else {
         return Err(format!("expected refused references, got {refused:?}").into());
     };

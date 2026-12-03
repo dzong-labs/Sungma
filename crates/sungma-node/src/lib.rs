@@ -58,7 +58,7 @@ fn parse(
 ) -> Result<(NamespaceName, Namespace<RelationName, NamespaceName>), String> {
     namespace::parse(document)
         .map(|document| (document.namespace, document.relations))
-        .map_err(|errors| namespace::Refusal(errors).to_string())
+        .map_err(|refusal| refusal.joined("; "))
 }
 
 /// Why seed documents didn't load.
@@ -209,7 +209,8 @@ where
     pub async fn seed(&self, namespaces: &[&str], facts: &str) -> Result<(), SeedError> {
         let documents = namespaces
             .iter()
-            .map(|document| namespace::parse(document).map_err(namespace::Refusal))
+            .copied()
+            .map(namespace::parse)
             .collect::<Result<Vec<_>, _>>()?;
         let facts = fact::parse(facts)?;
         let namespaces = documents

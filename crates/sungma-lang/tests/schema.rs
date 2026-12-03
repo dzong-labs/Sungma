@@ -9,6 +9,7 @@ use sungma::{
     name::{NameError, NamespaceName, RelationName},
     namespace::{Constraint, MAX_REWRITE_DEPTH, Namespace, NamespaceError},
     nonempty,
+    problems::Problems,
     rewrite::Rewrite::{self, This, Union},
 };
 use sungma_lang::{
@@ -39,7 +40,7 @@ fn parsed(text: &str) -> TestResult<Vec<NamespaceDocument>> {
 
 fn refused(text: &str) -> TestResult<Vec<SchemaError>> {
     match schema::parse(text) {
-        Err(errors) => Ok(errors),
+        Err(Problems(errors)) => Ok(errors),
         Ok(documents) => Err(format!("accepted {text:?}: {documents:?}").into()),
     }
 }
@@ -254,7 +255,22 @@ fn fixture(name: &str) -> TestResult<NamespaceDocument> {
         "file" => include_str!("../../sungma/tests/fixtures/namespaces/file.json"),
         _ => include_str!("../../sungma/tests/fixtures/namespaces/folder.json"),
     };
-    namespace::parse(json).map_err(|errors| format!("{errors:?}").into())
+    Ok(namespace::parse(json)?)
+}
+
+#[test]
+fn a_refused_document_shows_one_error_per_line() -> TestResult {
+    let refusal = schema::parse("namespace: t\n  a = x\n  b = y\n")
+        .err()
+        .ok_or("parsed")?;
+    assert_eq!(
+        refusal.to_string(),
+        "line 2, column 3: namespace 't', relation 'a': relation 'a' references 'x', \
+         which the namespace doesn't declare\n\
+         line 3, column 3: namespace 't', relation 'b': relation 'b' references 'y', \
+         which the namespace doesn't declare"
+    );
+    Ok(())
 }
 
 #[test]
@@ -508,9 +524,10 @@ fn identity_is_reserved_as_a_namespace_name_as_in_json() -> TestResult {
             column: 12
         })
     );
-    let json = namespace::parse(r#"{ "identity": { "owner": { "constraints": ["identity"] } } }"#)
-        .err()
-        .ok_or("identity isn't reserved")?;
+    let Problems(json) =
+        namespace::parse(r#"{ "identity": { "owner": { "constraints": ["identity"] } } }"#)
+            .err()
+            .ok_or("identity isn't reserved")?;
     let [json] = json.as_slice() else {
         return Err(format!("expected one error, got {json:?}").into());
     };
@@ -902,13 +919,12 @@ fn the_printer_refuses_caller_defects() -> TestResult {
             relation("r"),
             Union(nonempty![This]),
             vec![Constraint::Identity],
-        )])
-        .map_err(|problems| format!("{problems:?}"))?,
+        )])?,
     };
     assert_eq!(print(None, &[one_operand]), Err(PrintError::OneOperand));
     let bad_namespace = NamespaceDocument {
         namespace: namespace_name("a..b"),
-        relations: Namespace::new(vec![]).map_err(|problems| format!("{problems:?}"))?,
+        relations: Namespace::new(vec![])?,
     };
     assert!(matches!(
         print(None, &[bad_namespace]),
@@ -1574,8 +1590,7 @@ fn the_printer_refuses_a_constraint_outside_the_theory() -> TestResult {
                 namespace_name("a"),
                 relation("this"),
             )],
-        )])
-        .map_err(|problems| format!("{problems:?}"))?,
+        )])?,
     };
     assert!(matches!(print(None, &[bad]), Err(PrintError::Name(_))));
     Ok(())

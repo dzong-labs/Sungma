@@ -8,23 +8,20 @@ use sungma::{
     namespace::{Constraint, MAX_REWRITE_DEPTH, Namespace, NamespaceError},
     non_empty::NonEmpty,
     nonempty,
+    problems::Problems,
     rewrite::Rewrite::{self, Computed, Exclusion, FactTo, Intersection, This, Union},
 };
 use sungma_lang::namespace::{
     self, DocumentError, ErrorKind, MAX_DOCUMENT_BYTES, MAX_ERRORS, MAX_EXPRESSION_BYTES,
     MAX_NAMESPACE_BYTES, MAX_QUOTE_BYTES, MAX_RELATION_BYTES, MAX_RELATIONS, Named,
-    NamedConstraint, NamespaceDocument, PrintError, Refusal,
+    NamedConstraint, NamespaceDocument, PrintError,
 };
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-fn parsed(json: &str) -> TestResult<NamespaceDocument> {
-    Ok(namespace::parse(json).map_err(Refusal)?)
-}
-
 fn refused(json: &str) -> TestResult<Vec<DocumentError>> {
     match namespace::parse(json) {
-        Err(errors) => Ok(errors),
+        Err(Problems(errors)) => Ok(errors),
         Ok(document) => Err(format!("accepted: {document:?}").into()),
     }
 }
@@ -60,7 +57,7 @@ const STORED: &str = r#""a": { "constraints": ["identity"] }, "b": { "constraint
 /// The rewrite of the one relation `r`.
 fn rewrite(expression: &str) -> TestResult<Rewrite<RelationName>> {
     let json = format!(r#"{{ "t": {{ "r": {}, {STORED} }} }}"#, value(expression));
-    first(&parsed(&json)?)
+    first(&namespace::parse(&json)?)
 }
 
 /// The error the expression of relation `r` is refused with, and its column.
@@ -146,7 +143,7 @@ fn checked_with(relations: Vec<(&str, Rewrite<&str>, Vec<NamedConstraint>)>) -> 
             (relation(name), rewrite, constraints)
         })
         .collect();
-    Namespace::new(relations).map_err(|problems| format!("{problems:?}").into())
+    Ok(Namespace::new(relations)?)
 }
 
 fn print(namespace: &str, relations: &[(&str, Rewrite<&str>)]) -> TestResult<String> {
@@ -193,7 +190,7 @@ fn printed_expression(tree: Rewrite<RelationName>) -> TestResult<String> {
         .collect();
     let constraints = identities(&tree);
     relations.push((relation("r"), tree, constraints));
-    let namespace = Namespace::new(relations).map_err(|problems| format!("{problems:?}"))?;
+    let namespace = Namespace::new(relations)?;
     let text = namespace::print(&t(), &namespace)?;
     let mut lines = text.lines();
     let line = lines
@@ -222,7 +219,7 @@ fn exclusion<N>(base: Rewrite<N>, excluded: Rewrite<N>) -> Rewrite<N> {
 
 #[test]
 fn the_sample_parses() -> TestResult {
-    let document = parsed(include_str!(
+    let document = namespace::parse(include_str!(
         "../../sungma/tests/fixtures/namespaces/file.json"
     ))?;
     assert_eq!(document.namespace.as_str(), "file");
@@ -244,7 +241,8 @@ fn the_sample_parses() -> TestResult {
 
 #[test]
 fn relations_keep_document_order() -> TestResult {
-    let document = parsed(r#"{ "t": { "b": { "constraints": ["identity"] }, "a": "b" } }"#)?;
+    let document =
+        namespace::parse(r#"{ "t": { "b": { "constraints": ["identity"] }, "a": "b" } }"#)?;
     let names: Vec<_> = document
         .relations
         .relations()
@@ -310,8 +308,9 @@ fn whitespace_only_separates_tokens() -> TestResult {
 
 #[test]
 fn a_name_is_the_longest_run_of_name_characters() -> TestResult {
-    let document =
-        parsed(r#"{ "t": { "thisone": { "constraints": ["identity"] }, "r": "thisone" } }"#)?;
+    let document = namespace::parse(
+        r#"{ "t": { "thisone": { "constraints": ["identity"] }, "r": "thisone" } }"#,
+    )?;
     let [_, (_, r)] = listed(&document)
         .try_into()
         .map_err(|_| "not two relations")?;
@@ -322,7 +321,7 @@ fn a_name_is_the_longest_run_of_name_characters() -> TestResult {
 #[test]
 fn a_dotted_namespace_name_is_one_name() -> TestResult {
     assert_eq!(
-        parsed(r#"{ "drive.file": { "owner": { "constraints": ["identity"] } } }"#)?
+        namespace::parse(r#"{ "drive.file": { "owner": { "constraints": ["identity"] } } }"#)?
             .namespace
             .as_str(),
         "drive.file"
@@ -333,7 +332,7 @@ fn a_dotted_namespace_name_is_one_name() -> TestResult {
 #[test]
 fn a_namespace_without_relations_is_empty() -> TestResult {
     assert!(
-        parsed(r#"{ "t": {} }"#)?
+        namespace::parse(r#"{ "t": {} }"#)?
             .relations
             .relations()
             .next()
@@ -421,7 +420,7 @@ fn names_follow_the_grammar() -> TestResult {
     }
     let namespace = "n".repeat(MAX_NAMESPACE_BYTES);
     let relation = "n".repeat(MAX_RELATION_BYTES);
-    parsed(&format!(
+    namespace::parse(&format!(
         r#"{{ "{namespace}": {{ "{relation}": {{ "constraints": ["identity"] }} }} }}"#
     ))?;
     Ok(())
@@ -757,7 +756,7 @@ fn closed_groups_leave_the_nesting_depth() -> TestResult {
 fn each_limit_holds_at_its_value_and_breaks_one_past_it() -> TestResult {
     let namespace = |bytes: usize| "n".repeat(bytes);
     let relation = |bytes: usize| "r".repeat(bytes);
-    parsed(&format!(
+    namespace::parse(&format!(
         r#"{{ "{}": {{ "{}": {{ "constraints": ["identity"] }} }} }}"#,
         namespace(MAX_NAMESPACE_BYTES),
         relation(MAX_RELATION_BYTES)
@@ -785,7 +784,7 @@ fn each_limit_holds_at_its_value_and_breaks_one_past_it() -> TestResult {
     }
     let dotted = format!("{}.{}", "a".repeat(127), "b".repeat(128));
     assert_eq!(dotted.len(), MAX_NAMESPACE_BYTES);
-    parsed(&format!(
+    namespace::parse(&format!(
         r#"{{ "{dotted}": {{ "a": {{ "constraints": ["identity"] }} }} }}"#
     ))?;
 
@@ -797,7 +796,7 @@ fn each_limit_holds_at_its_value_and_breaks_one_past_it() -> TestResult {
     ));
 
     assert_eq!(
-        parsed(&namespace_of(MAX_RELATIONS, |_| "this".to_owned()))?
+        namespace::parse(&namespace_of(MAX_RELATIONS, |_| "this".to_owned()))?
             .relations
             .relations()
             .count(),
@@ -813,7 +812,7 @@ fn each_limit_holds_at_its_value_and_breaks_one_past_it() -> TestResult {
         let document = r#"{ "t": { "a": { "constraints": ["identity"] } } }"#;
         format!("{document}{}", " ".repeat(bytes - document.len()))
     };
-    parsed(&document(MAX_DOCUMENT_BYTES))?;
+    namespace::parse(&document(MAX_DOCUMENT_BYTES))?;
     assert!(matches!(
         only(&document(MAX_DOCUMENT_BYTES + 1))?.kind,
         ErrorKind::TooLarge
@@ -847,8 +846,9 @@ fn a_dotted_namespace_name_needs_a_name_between_each_dot() -> TestResult {
 
 #[test]
 fn names_are_case_sensitive() -> TestResult {
-    let document =
-        parsed(r#"{ "t": { "owner": { "constraints": ["identity"] }, "Owner": "owner" } }"#)?;
+    let document = namespace::parse(
+        r#"{ "t": { "owner": { "constraints": ["identity"] }, "Owner": "owner" } }"#,
+    )?;
     assert_eq!(
         listed(&document).get(1),
         Some(&(relation("Owner"), name("owner")))
@@ -877,7 +877,7 @@ fn every_fixture_namespace_is_in_canonical_form() -> TestResult {
         include_str!("../../sungma/tests/fixtures/namespaces/folder.json"),
         include_str!("../../sungma/tests/fixtures/namespaces/group.json"),
     ] {
-        let document = parsed(text)?;
+        let document = namespace::parse(text)?;
         assert_eq!(
             namespace::print(&document.namespace, &document.relations),
             Ok(text.to_owned())
@@ -888,10 +888,12 @@ fn every_fixture_namespace_is_in_canonical_form() -> TestResult {
 
 #[test]
 fn key_order_doesnt_change_the_printed_form() -> TestResult {
-    let one =
-        parsed(r#"{ "t": { "b": { "constraints": ["identity"] }, "a": "b", "c": "a & b" } }"#)?;
-    let other =
-        parsed(r#"{ "t": { "c": "a & b", "a": "b", "b": { "constraints": ["identity"] } } }"#)?;
+    let one = namespace::parse(
+        r#"{ "t": { "b": { "constraints": ["identity"] }, "a": "b", "c": "a & b" } }"#,
+    )?;
+    let other = namespace::parse(
+        r#"{ "t": { "c": "a & b", "a": "b", "b": { "constraints": ["identity"] } } }"#,
+    )?;
     assert_eq!(
         namespace::print(&t(), &one.relations),
         namespace::print(&t(), &other.relations)
@@ -1087,8 +1089,7 @@ proptest! {
     /// printing that gives the same text.
     #[test]
     fn a_printed_namespace_parses_back_equal(relations in namespace()) {
-        let checked = Namespace::new(relations)
-            .map_err(|problems| TestCaseError::fail(format!("{problems:?}")))?;
+        let checked = Namespace::new(relations)?;
         let text = namespace::print(&t(), &checked)?;
         let document = namespace::parse(&text)
             .map_err(|errors| TestCaseError::fail(format!("{text}\n{errors:?}")))?;
@@ -1347,10 +1348,10 @@ fn intersection(
 #[test]
 fn every_valid_form_parses_to_its_tree_and_prints_canonically() -> TestResult {
     for (expression, tree, canonical) in grammar::valid() {
-        let document = parsed(&grammar_case(expression))?;
+        let document = namespace::parse(&grammar_case(expression))?;
         assert_eq!(first(&document)?, tree, "{expression}");
         assert_eq!(printed_expression(tree.clone())?, canonical, "{expression}");
-        let again = parsed(&grammar_case(canonical))?;
+        let again = namespace::parse(&grammar_case(canonical))?;
         assert_eq!(first(&again)?, tree, "{expression} as {canonical}");
     }
     Ok(())
@@ -1408,7 +1409,7 @@ fn the_relation_limit_counts_distinct_relations() -> TestResult {
 
 #[test]
 fn the_constraints_form_parses_with_and_without_a_rewrite() -> TestResult {
-    let document = parsed(
+    let document = namespace::parse(
         r#"{ "t": {
         "owner": { "constraints": ["identity"] },
         "editor": { "rewrite": "this | owner", "constraints": ["group#member", "drive.file", "t#owner"] },
@@ -1580,7 +1581,7 @@ fn a_relation_takes_at_most_32_constraints() -> TestResult {
             constraints.join(", ")
         )
     };
-    let relations = declared(&parsed(&document(32))?.relations);
+    let relations = declared(&namespace::parse(&document(32))?.relations);
     let [(_, _, constraints)] = relations.as_slice() else {
         return Err(format!("expected one relation, got {relations:?}").into());
     };
@@ -1662,8 +1663,9 @@ fn namespace_and_theory_are_refused_as_relation_names_and_kept_as_namespace_name
             "{name}"
         );
     }
-    let document =
-        parsed(r#"{ "namespace": { "r": { "constraints": ["theory", "namespace#r"] } } }"#)?;
+    let document = namespace::parse(
+        r#"{ "namespace": { "r": { "constraints": ["theory", "namespace#r"] } } }"#,
+    )?;
     assert_eq!(document.namespace.as_str(), "namespace");
     Ok(())
 }

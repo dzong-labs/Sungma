@@ -100,7 +100,7 @@ impl World {
                 Ok((relation.parse()?, Rewrite::This, constraints))
             })
             .collect::<TestResult<_>>()?;
-        let relations = Namespace::new(relations).map_err(|problems| format!("{problems:?}"))?;
+        let relations = Namespace::new(relations)?;
         let write = match write {
             Write::Create => NamespaceWrite::Create(relations),
             Write::After(based_on) => NamespaceWrite::NewVersion {
