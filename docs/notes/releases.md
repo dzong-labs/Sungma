@@ -31,10 +31,11 @@ Three jobs run on the tag, each with only the permissions it needs. The `main` j
 
 The `binary` job:
 
-1. Builds `sungma-check`, `sungma-read`, `sungma-write` and `sungma-author` with `scripts/release-build.sh`: locked dependencies, paths remapped, no build cache. It is the same build that `scripts/reproducible.sh` checks weekly, so anyone can rebuild the tagged commit and get the same bytes.
-2. Names each binary `<name>-x86_64-linux` and writes `SHA256SUMS`.
-3. Signs them all with a GitHub artifact attestation, and keeps the signed bundle as `sungma.intoto.jsonl`.
-4. Creates a draft release with the binaries, `SHA256SUMS` and the bundle, or adds them to a draft that already exists. It refuses a release that already has them, or has been published.
+1. Refuses a tag that already has a release, draft or published.
+2. Builds `sungma-check`, `sungma-read`, `sungma-write` and `sungma-author` with `scripts/release-build.sh`: locked dependencies, paths remapped, no build cache. It is the same build that `scripts/reproducible.sh` checks weekly, so anyone can rebuild the tagged commit and get the same bytes.
+3. Names each binary `<name>-x86_64-linux` and writes `SHA256SUMS`.
+4. Signs them all with a GitHub artifact attestation, and keeps the signed bundle as `sungma.intoto.jsonl`.
+5. Creates a draft release with the binaries, `SHA256SUMS` and the bundle.
 
 The `image` job:
 
@@ -57,4 +58,6 @@ The tag is signed separately, by the maintainer's own key, so `git tag -v` and G
 
 ## If a run fails
 
-A version's files are signed once. If the `binary` job fails, delete any draft release it left, which is never public, then re-run the failed jobs. A re-run builds the tagged commit, `release.yml` included, so if the cause was in the repository, merge the fix, delete the draft release and the tag, and tag again. A published release, or an image tag already in the registry, stays as it is; a fix ships as a new version.
+A version's files are signed once. If the `binary` job fails after creating the draft, delete the draft release, which is never public, then run the failed jobs again. A re-run builds the tagged commit, `release.yml` included, so if the cause was in the repository, merge the fix, delete the draft release and the tag, and tag again. A published release, or an image tag already in the registry, stays as it is; a fix ships as a new version.
+
+A run that fails after signing but before creating the draft leaves an attestation with no release, so that version's files are signed twice when the job runs again.
