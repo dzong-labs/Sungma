@@ -1,5 +1,14 @@
 //! Resource and subjectset names, parsed at the edge.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    reason = "a test fails by panicking"
+)]
+
 use proptest::prelude::*;
 use sungma::name::{
     Identity, MAX_IDENTITY_BYTES, MAX_NAMESPACE_BYTES, MAX_QUOTE_BYTES, MAX_RESOURCE_ID_BYTES,

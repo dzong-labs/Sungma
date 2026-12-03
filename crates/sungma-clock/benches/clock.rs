@@ -1,6 +1,15 @@
 //! The cost of reading each clock, alone and contended, and of a wait that
 //! has nothing to wait for. Run with `cargo bench -p sungma-clock`.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    reason = "a test fails by panicking"
+)]
+
 use std::{
     net::{SocketAddr, UdpSocket},
     sync::OnceLock,

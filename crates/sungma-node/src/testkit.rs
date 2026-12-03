@@ -2,6 +2,15 @@
 //! documents, declaring a relation from a rewrite and constraints written
 //! with names, and looking names up.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    reason = "a test fails by panicking"
+)]
+
 use std::sync::Arc;
 
 use sungma::{

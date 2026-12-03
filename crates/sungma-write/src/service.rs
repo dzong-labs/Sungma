@@ -89,8 +89,9 @@ where
         }
         // The additions follow the retirements, in the caller's order.
         let added = |fact: &Fact, refusal: fn(FactName) -> FactWriteServiceError| {
-            let at = writes[retire.len()..]
+            let at = writes
                 .iter()
+                .skip(retire.len())
                 .position(|write| matches!(write, FactWrite::Insert(f) if f == fact));
             match at.and_then(|at| add.get(at)) {
                 Some(name) => refusal(name.clone()),

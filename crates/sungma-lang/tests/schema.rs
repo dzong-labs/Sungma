@@ -2,6 +2,15 @@
 //! grammar cases the namespace document tests hold are the oracle: every
 //! form reads each of them the same way.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    reason = "a test fails by panicking"
+)]
+
 mod grammar;
 
 use proptest::{collection::vec, prelude::*};

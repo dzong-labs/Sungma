@@ -127,8 +127,16 @@ struct Reader<'l, 'a> {
 }
 
 impl<'a> Reader<'_, 'a> {
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "lexemes end in End, which reading never passes"
+    )]
+    fn lexeme(&self, at: usize) -> Lexeme<'a> {
+        self.lexemes[at]
+    }
+
     fn peek(&self) -> Lexeme<'a> {
-        self.lexemes[self.at]
+        self.lexeme(self.at)
     }
 
     fn token(&self, at: usize) -> Token {
@@ -152,7 +160,7 @@ impl<'a> Reader<'_, 'a> {
 
     /// Whether `keyword:` starts at lexeme `at`.
     fn keyword_at(&self, at: usize, keyword: &str) -> bool {
-        let lexeme = self.lexemes[at];
+        let lexeme = self.lexeme(at);
         lexeme.token == Token::Name && lexeme.text == keyword && self.token(at + 1) == Token::Colon
     }
 
@@ -164,7 +172,7 @@ impl<'a> Reader<'_, 'a> {
     /// Whether a relation starts at lexeme `at`: a name followed by `=` or
     /// `:`.
     fn relation_at(&self, at: usize) -> bool {
-        matches!(self.lexemes[at].token, Token::Name | Token::This)
+        matches!(self.lexeme(at).token, Token::Name | Token::This)
             && matches!(self.token(at + 1), Token::Equals | Token::Colon)
     }
 
@@ -172,15 +180,15 @@ impl<'a> Reader<'_, 'a> {
     /// a relation's colon, or, with no space between, the `#` or `.` of a
     /// constraint. A colon after `namespace` or `theory` is a header's.
     fn in_constraints(&self, at: usize) -> bool {
-        let Some(before) = at.checked_sub(1).map(|before| self.lexemes[before]) else {
+        let Some(before) = at.checked_sub(1).map(|before| self.lexeme(before)) else {
             return false;
         };
         match before.token {
             Token::Comma => true,
             Token::Colon => !at
                 .checked_sub(2)
-                .is_some_and(|header| matches!(self.lexemes[header].text, "namespace" | "theory")),
-            Token::Unknown => before.end == self.lexemes[at].start,
+                .is_some_and(|header| matches!(self.lexeme(header).text, "namespace" | "theory")),
+            Token::Unknown => before.end == self.lexeme(at).start,
             _ => false,
         }
     }
@@ -310,6 +318,10 @@ impl<'a> Reader<'_, 'a> {
 
     /// Checks each reference from one namespace to another against the
     /// document. A namespace outside it is left to the namespace write.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a problem's at is the position of one of the relations"
+    )]
     fn references(&mut self, namespaces: &[(NamespaceDocument, Vec<Place>)]) {
         let mut declared = HashMap::new();
         for (document, _) in namespaces {
@@ -352,7 +364,7 @@ impl<'a> Reader<'_, 'a> {
         let mut end = first.start;
         // Everything written without a space is the name, so a malformed
         // name is refused whole, as one name.
-        for lexeme in &self.lexemes[self.at..] {
+        for lexeme in self.lexemes.iter().skip(self.at) {
             if lexeme.token == Token::End || lexeme.start != end {
                 break;
             }
@@ -381,6 +393,10 @@ impl<'a> Reader<'_, 'a> {
     /// whole, with the place of each, or `None` when the checks refuse it.
     /// Any error refuses the whole document, so a namespace returned beside
     /// one never leaves.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a problem's at is the position of one of the relations"
+    )]
     fn relations(
         &mut self,
         namespace: &NamespaceName,
@@ -515,7 +531,7 @@ impl<'a> Reader<'_, 'a> {
             return Err(syntax(first, CONSTRAINT));
         }
         let mut end = first.start;
-        for lexeme in &self.lexemes[self.at..] {
+        for lexeme in self.lexemes.iter().skip(self.at) {
             let joined = matches!(lexeme.token, Token::Name | Token::This | Token::Unknown);
             if !joined || lexeme.start != end {
                 break;
@@ -553,8 +569,9 @@ impl<'a> Reader<'_, 'a> {
         let start = self.at;
         self.recover();
         let end = self.at;
-        let (first, last) = (self.lexemes[start], self.lexemes[end - 1]);
-        let parsed = if end > start && last.end - first.start > MAX_EXPRESSION_BYTES {
+        let first = self.lexeme(start);
+        let parsed = if end > start && self.lexeme(end - 1).end - first.start > MAX_EXPRESSION_BYTES
+        {
             Err((Some(first.place), ErrorKind::ExpressionTooLong))
         } else {
             Parser::within(self.lexemes, start, end).parse()

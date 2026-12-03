@@ -67,15 +67,14 @@ impl<S: SessionStore> Guarded<S> {
             return Ok(None);
         };
         let stored = self.inner.load(&record.id).await?;
-        let Some(stored) =
-            stored.filter(|stored| generation(stored).is_some_and(|stored| stored > saving))
+        let Some(signed_in) = stored
+            .filter(|stored| generation(stored).is_some_and(|stored| stored > saving))
+            .and_then(|mut stored| stored.data.remove(SIGNED_IN))
         else {
             return Ok(None);
         };
         let mut record = record.clone();
-        record
-            .data
-            .insert(SIGNED_IN.to_owned(), stored.data[SIGNED_IN].clone());
+        record.data.insert(SIGNED_IN.to_owned(), signed_in);
         Ok(Some(record))
     }
 }
@@ -86,7 +85,8 @@ fn generation(record: &Record) -> Option<u64> {
     Some(signed_in.tokens.generation)
 }
 
-#[cfg(all(test, feature = "testkit"))]
+#[cfg(test)]
+#[cfg(feature = "testkit")]
 mod tests {
     use std::time::Duration;
 

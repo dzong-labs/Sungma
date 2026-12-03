@@ -2,6 +2,7 @@
 name = "sungma-lang"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [dependencies]
 serde.workspace = true
@@ -15,3 +16,6 @@ proptest.workspace = true
 sungma-check.workspace = true
 sungma-node = { workspace = true, features = ["testkit"] }
 tokio = { workspace = true, features = ["macros", "rt"] }
+
+[lints]
+workspace = true

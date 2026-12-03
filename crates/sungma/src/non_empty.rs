@@ -55,6 +55,10 @@ impl<T> NonEmpty<T> {
     }
 
     /// The first item, and the items after it.
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "a NonEmpty holds at least one item"
+    )]
     pub fn first_and_rest(&self) -> (&T, &[T]) {
         let (first, rest) = self.0.split_at(1);
         (&first[0], rest)

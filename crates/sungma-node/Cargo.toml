@@ -2,6 +2,7 @@
 name = "sungma-node"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 
 [features]
 # A node on the memory table for tests: see `testkit`.
@@ -22,3 +23,6 @@ thiserror.workspace = true
 [dev-dependencies]
 sungma-node = { path = ".", features = ["testkit"] }
 tokio = { workspace = true, features = ["macros", "rt"] }
+
+[lints]
+workspace = true

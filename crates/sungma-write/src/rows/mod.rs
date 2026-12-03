@@ -157,6 +157,10 @@ where
         match self.items.commit(work).await {
             Ok(()) => Ok(Tried::Written(reading)),
             Err(CommitError::Refused(steps)) if steps.iter().all(|&at| follows(at)) => {
+                #[expect(
+                    clippy::indexing_slicing,
+                    reason = "a refused step is a position in work, as each key is"
+                )]
                 let rows: Vec<_> = steps.iter().map(|&at| &keys[at]).collect();
                 Err(StoreError(format!(
                     "span rows {rows:?} aren't as their facts' pointers say"

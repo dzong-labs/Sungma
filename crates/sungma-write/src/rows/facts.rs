@@ -89,6 +89,10 @@ fn judged(writes: &[FactWrite]) -> Vec<NamespaceId> {
 }
 
 /// Each fact's writes, in the order the fact first appears.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "index holds each fact's position in facts"
+)]
 fn grouped(writes: &[FactWrite]) -> Vec<(&Fact, Vec<bool>)> {
     let mut facts: Vec<(&Fact, Vec<bool>)> = Vec::new();
     let mut index: HashMap<&Fact, usize> = HashMap::new();

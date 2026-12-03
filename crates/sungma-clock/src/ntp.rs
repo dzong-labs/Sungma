@@ -271,6 +271,10 @@ impl Reply {
 
 /// Asks every server that may be asked, at once, and keeps the majority's
 /// range. The report says what the sync found, even when it fails.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "at is a server's position, and peers, names and tls hold one entry per server"
+)]
 fn sync(
     servers: &Servers,
     peers: &mut [Peer],
@@ -323,6 +327,10 @@ fn sync(
 
 /// Queries the servers at `asked`, each on its own thread, giving back each
 /// NTS server's association.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "at is a server's position, and peers, names and tls hold one entry per server"
+)]
 fn query_all(
     servers: &Servers,
     asked: &[usize],
@@ -363,6 +371,10 @@ fn query_all(
 }
 
 /// Sorts the replies into the report, and keeps the majority's range.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "at is a server's position, and peers, names and tls hold one entry per server"
+)]
 fn agree(
     servers: &Servers,
     peers: &mut [Peer],
@@ -429,8 +441,11 @@ fn range(sample: &Sample) -> (i128, i128) {
 /// earliest wins, so the order of the ranges doesn't matter.
 fn majority(ranges: &[(i128, i128)]) -> Option<Vec<usize>> {
     let covering = |point: i128| {
-        (0..ranges.len())
-            .filter(|&at| ranges[at].0 <= point && point <= ranges[at].1)
+        ranges
+            .iter()
+            .enumerate()
+            .filter(|&(_, &(low, high))| low <= point && point <= high)
+            .map(|(at, _)| at)
             .collect::<Vec<_>>()
     };
     let (point, count) = ranges
@@ -549,7 +564,7 @@ fn ask<S: Datagrams, R>(
             let mut reply = [0; REPLY];
             match socket.recv_within(&mut reply, wait) {
                 Ok(length) => {
-                    if let Some(result) = accept(&reply[..length]) {
+                    if let Some(result) = reply.get(..length).and_then(&mut accept) {
                         return result;
                     }
                 }
@@ -655,7 +670,7 @@ fn ask_nts(
 /// `unique`: a Kiss-o'-Death `NTSN`, which comes unauthenticated but echoes
 /// the request's time and identifier.
 fn nak(reply: &[u8], sent: u64, unique: &[u8; 32]) -> bool {
-    let Some((header, extensions)) = reply.split_at_checked(PACKET) else {
+    let Some((header, extensions)) = reply.split_first_chunk::<PACKET>() else {
         return false;
     };
     let echoed = nts::fields(extensions).is_some_and(|fields| {
@@ -682,6 +697,10 @@ fn request(sent: u64) -> [u8; PACKET] {
 /// What a server's reply gives, from the system clock's readings when the
 /// request was sent and the reply received. A reply with stratum 0 is a
 /// Kiss-o'-Death, whose code is in the reference id.
+#[expect(
+    clippy::indexing_slicing,
+    reason = "every offset read is a constant within the 48-byte reply"
+)]
 fn answer(reply: &[u8], sent: u64, received: u64) -> Result<Answer, ClockError> {
     let reply: &[u8; PACKET] = reply
         .try_into()

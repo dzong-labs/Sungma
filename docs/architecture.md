@@ -26,6 +26,37 @@ Check, Read and Write exist today, as the services `sungma-check`, `sungma-read`
 
 Each service is a set of bounded contexts over the table: names, write, Check and read. Each context has its own readers, writers and shapes, and shares only a small kernel of names, ids, the fact graph, rewrites and the epoch rule. The table knows nothing of what its items mean. It gets an item by key, queries a run of a partition, and commits a unit of work whole or not at all. One shared layout says where each kind of row lives, so every context reads the rows the others write. In tests, a table in memory stands in for DynamoDB.
 
+## Author
+
+Author is Sungma's web UI, served by `sungma-author`. It runs behind `sungma-bff`, an OAuth backend-for-frontend: the browser signs in at the deployment's identity provider, and the BFF keeps the provider's tokens on the server and gives the browser only a session cookie. Pages are HTML rendered on the server, with htmx for the requests a page makes. [Author needs an OAuth BFF crate](notes/author-needs-an-oauth-bff-crate.md) explains the choice.
+
+## Crates and their dependencies
+
+Dependencies point one way, from the services down to the kernel:
+
+- `sungma`: the shared kernel of names, ids, revisions, the fact graph, namespaces and their rewrites. It depends on no other Sungma crate.
+- `sungma-table`: the key-value table, with a memory table for tests. `sungma-dynamodb` implements it on DynamoDB.
+- `sungma-schema`: where each kind of row lives on the table, shared by the contexts that write and read it.
+- `sungma-names`: names and the ids interned for them.
+- `sungma-lang`: namespace documents and fact JSON, parsed into the kernel's model and printed back.
+- `sungma-clock`: the revision clock.
+- `sungma-http`: what the HTTP services share.
+- `sungma-check`, `sungma-read` and `sungma-write`: the services, each a library with its binary behind the `server` feature.
+- `sungma-node`: one node's contexts wired over one table, for tests and development.
+- `sungma-bff` and `sungma-author`: the BFF and Author.
+
+## Design decisions
+
+- **Every answer names a revision.** A check is answered at a revision, and a decision records it with the facts that proved it, so it can be replayed.
+- **Fail closed.** A subject is outside a subjectset unless a fact puts it there, and a namespace that names an undeclared relation or forms a cycle is refused.
+- **Bounded work.** Every input has a limit: request bodies, names, documents, rewrite nesting, subjectsets per check and rows per write.
+- **No panics in production code.** Failures are values, and lints deny `unwrap`, `expect`, `panic!` and indexing outside tests. `unsafe` is denied except for two Linux system calls that read the kernel clock.
+- **Injected time.** Revisions come from a `Clock`, and time from a `TimeSource`, so tests control both.
+- **The table knows nothing of meaning.** Each context owns its keys and shapes, and the store can change without the contexts changing.
+- **Tokens stay on the server.** Author's browser holds a session cookie, never a token.
+
+The [threat model](notes/threat-model.md) says what each input may control.
+
 ## Where to look
 
 - [Sample](sample.md): files, folders and groups, with a trace of one check.

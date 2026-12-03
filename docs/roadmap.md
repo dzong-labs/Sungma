@@ -1,6 +1,6 @@
 # Roadmap
 
-Done means built, tested to the coverage floor and merged. It doesn't mean production ready: use will bring fixes, refactors and discoveries.
+What Sungma has built and what comes next. The open items are the plan for the next year. Done means built, tested to the coverage floor and merged. It doesn't mean production ready: use will bring fixes, refactors and discoveries. The [threat model](notes/threat-model.md) names what each input to Sungma may control.
 
 1. Evaluator: namespaces, facts and rewrites, judged at a revision (done).
 2. Decisions with grounds, audit records and replay (done).
@@ -42,3 +42,11 @@ Done means built, tested to the coverage floor and merged. It doesn't mean produ
 
 - ClockBound clock: AWS ClockBound's microsecond bounds, as a `SystemClock` variant. Needs a host to run the daemon on, so it waits for an EC2-backed deployment; Fargate has none.
 - Clock soak test: a long run comparing the clock's readings against servers it doesn't sync from, counting readings that miss them. Deferred until there's a reason to gather the evidence.
+
+## Not planned
+
+Sungma will not do these, this year or later:
+
+- Authenticate users itself. Sungma trusts an identity provider to sign people in; it has no login form or password store, and stores no passwords.
+- Serve more than one organization from one deployment. [Sungma is single-tenant](notes/sungma-is-single-tenant.md).
+- Run on platforms other than Linux.

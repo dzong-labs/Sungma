@@ -10,8 +10,7 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-permissions:
-  contents: read
+permissions: read-all
 
 env:
   CARGO_TERM_COLOR: always
@@ -19,8 +18,8 @@ env:
   RUSTDOCFLAGS: -D warnings
 
 jobs:
-  # The jobs below run only when the commits change Rust code, its build
-  # settings, the fuzz target or this pipeline. Runner minutes are limited.
+  # Runner minutes are limited, so the jobs below run only when the commits
+  # change Rust code, its build settings, the fuzz targets or this pipeline.
   changes:
     runs-on: ubuntu-latest
     outputs:
@@ -29,10 +28,11 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
+        persist-credentials: false
     - id: rust
       uses: ./.github/actions/changes
       with:
-        pattern: '\.rs$|(^|/)Cargo\.(toml|lock)$|^\.cargo/|^rust-toolchain\.toml$|^fuzz/|^\.github/(workflows/rust\.yml|actions/)'
+        pattern: '\.rs$|(^|/)Cargo\.(toml|lock)$|^\.cargo/|^clippy\.toml$|^rust-toolchain\.toml$|^deny\.toml$|^fuzz/|^scripts/fuzz\.sh$|^\.github/(workflows/rust\.yml|actions/)'
 
   format:
     needs: changes
@@ -40,6 +40,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
     - uses: ./.github/actions/setup-rust
       with:
         components: rustfmt
@@ -53,6 +55,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
     - uses: ./.github/actions/setup-rust
       with:
         components: clippy
@@ -62,6 +66,29 @@ jobs:
 
     - name: Docs
       run: cargo doc --workspace --no-deps --locked
+
+    # The workspace lints reach only the crates that inherit them.
+    - name: Every crate inherits the workspace lints
+      # A broken query or an empty list fails the step rather than checking
+      # nothing.
+      run: |
+        set -euo pipefail
+        manifests=$(cargo metadata --no-deps --format-version 1 --locked |
+          jq -r '.packages[] | select(.manifest_path | contains("/crates/")) | .manifest_path')
+        expected=$(find crates -mindepth 2 -maxdepth 2 -name Cargo.toml | wc -l)
+        found=$(printf '%s\n' "$manifests" | grep -c . || true)
+        if [ "$expected" -eq 0 ] || [ "$found" -ne "$expected" ]; then
+          echo "found $found crate manifests in the metadata, expected $expected"
+          exit 1
+        fi
+        missing=0
+        while read -r manifest; do
+          if ! grep -Pzq '\[lints\]\s*\nworkspace = true' "$manifest"; then
+            echo "missing [lints] workspace = true: $manifest"
+            missing=1
+          fi
+        done <<< "$manifests"
+        exit "$missing"
 
   test:
     needs: changes
@@ -82,6 +109,8 @@ jobs:
       SUNGMA_DYNAMODB_URL: http://localhost:8000
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
     - uses: ./.github/actions/setup-rust
 
     - name: Build
@@ -94,8 +123,6 @@ jobs:
     needs: changes
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
-    # DynamoDB Local for the sungma-dynamodb tests, the image
-    # scripts/dynamodb.sh runs. Service containers run on Linux only.
     services:
       dynamodb:
         image: docker.io/amazon/dynamodb-local:3.3.1@sha256:744bf7138f0e893a6438de89bc3374501105b42bc7473cef6d561f30ff2dec6a
@@ -105,10 +132,12 @@ jobs:
       SUNGMA_DYNAMODB_URL: http://localhost:8000
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
     - uses: ./.github/actions/setup-rust
       with:
         components: llvm-tools-preview
-    - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+    - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
       with:
         tool: cargo-llvm-cov@0.9.1
 
@@ -121,12 +150,71 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-    - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+      with:
+        persist-credentials: false
+    - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
       with:
         tool: cargo-audit@0.22.2
 
     - name: Audit dependencies against the RustSec advisory database
       run: cargo audit --deny warnings
+
+    # The fuzz crate keeps its own lockfile.
+    - name: Audit the fuzz dependencies
+      run: cargo audit --deny warnings --no-fetch --file fuzz/Cargo.lock
+
+  deny:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    env:
+      # The runner's own stable cargo reads the metadata, so the components
+      # rust-toolchain.toml names aren't installed for nothing.
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+      with:
+        tool: cargo-deny@0.21.0
+
+    # Advisories are the audit job's.
+    - name: Check where dependencies come from and their licenses
+      run: cargo deny --locked check bans licenses sources
+
+  # The weekly workflow fuzzes each target for longer.
+  fuzz:
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    env:
+      # libFuzzer needs a nightly compiler; pinned like every other tool.
+      NIGHTLY: nightly-2026-10-01
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+    - name: Install nightly
+      run: rustup toolchain install $NIGHTLY --profile minimal
+    - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
+      with:
+        tool: cargo-fuzz@0.13.2
+    # The corpus a run grows is kept for the next, so each starts where the
+    # last left off.
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: fuzz/corpus
+        key: fuzz-corpus-${{ github.run_id }}
+        restore-keys: fuzz-corpus-
+    - name: Fuzz every target for 30 seconds
+      run: scripts/fuzz.sh 30
+    - name: Keep the crashing input
+      if: failure()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: fuzz-artifacts
+        path: fuzz/artifacts
 
   mutants:
     needs: changes
@@ -138,8 +226,6 @@ jobs:
       fail-fast: false
       matrix:
         shard: [ 0, 1, 2, 3 ]
-    # DynamoDB Local for the sungma-dynamodb tests, the image
-    # scripts/dynamodb.sh runs. Service containers run on Linux only.
     services:
       dynamodb:
         image: docker.io/amazon/dynamodb-local:3.3.1@sha256:744bf7138f0e893a6438de89bc3374501105b42bc7473cef6d561f30ff2dec6a
@@ -151,105 +237,34 @@ jobs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
         fetch-depth: 0
+        persist-credentials: false
     - uses: ./.github/actions/setup-rust
-    - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+    - uses: taiki-e/install-action@893d6ee8d714b6c7dfe2bcd94e5759e9a7958a7e # v2.90.10
       with:
         tool: cargo-mutants@27.1.0
 
     # Only the lines a pull request changes, so the existing survivors don't
-    # block it, and only when it changes Rust code or its build settings.
+    # block it.
     - name: Mutation testing (fails when a mutant of changed code survives)
       if: github.event_name == 'pull_request'
+      env:
+        BASE: ${{ github.base_ref }}
+        SHARD: ${{ matrix.shard }}
       run: |
-        if ! git diff --name-only origin/${{ github.base_ref }}... | grep -Eq '\.rs$|(^|/)Cargo\.(toml|lock)$|^\.cargo/'; then
+        if ! git diff --name-only "origin/$BASE..." | grep -Eq '\.rs$|(^|/)Cargo\.(toml|lock)$|^\.cargo/'; then
           echo "No Rust changes, skipping mutation testing"
           exit 0
         fi
-        git diff origin/${{ github.base_ref }}... > pr.diff
+        git diff "origin/$BASE..." > pr.diff
         # Three mutants at a time on the runner's four cores: the job is
         # billed by its length, so this saves minutes as well as waiting.
-        cargo mutants --workspace --in-diff pr.diff -j 3 --shard ${{ matrix.shard }}/4 -- --locked
-
-  fuzz:
-    needs: changes
-    if: needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-latest
-    env:
-      # libFuzzer needs a nightly compiler; pinned like every other tool.
-      NIGHTLY: nightly-2026-10-01
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-    - name: Install nightly
-      run: rustup toolchain install $NIGHTLY --profile minimal
-    - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
-      with:
-        tool: cargo-fuzz@0.13.2
-    # The corpus a run grows is kept for the next, so each starts where the last left off.
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: fuzz/corpus
-        key: fuzz-corpus-${{ github.run_id }}
-        restore-keys: fuzz-corpus-
-
-    # Seeds and a token dictionary get it past building valid JSON; inputs up
-    # to 64 KiB reach larger shapes than libFuzzer's 4 KiB default. The target
-    # is named because the prebuilt cargo-fuzz defaults to musl, which the
-    # address sanitizer can't build for.
-    - name: Fuzz the namespace document parser for a minute
-      run: >
-        mkdir -p fuzz/corpus/document &&
-        cargo +$NIGHTLY fuzz run --target x86_64-unknown-linux-gnu
-        document fuzz/corpus/document fuzz/seeds/document --
-        -dict=fuzz/document.dict -max_len=65536 -max_total_time=60
-
-    - name: Fuzz the fact document parser for a minute
-      run: >
-        mkdir -p fuzz/corpus/fact &&
-        cargo +$NIGHTLY fuzz run --target x86_64-unknown-linux-gnu
-        fact fuzz/corpus/fact fuzz/seeds/fact --
-        -dict=fuzz/fact.dict -max_len=65536 -max_total_time=60
-
-    # A reply is 48 bytes; the 16 before it are the send and receive times.
-    - name: Fuzz the NTP reply parser for 30 seconds
-      run: >
-        mkdir -p fuzz/corpus/ntp &&
-        cargo +$NIGHTLY fuzz run --target x86_64-unknown-linux-gnu
-        ntp fuzz/corpus/ntp -- -max_len=64 -max_total_time=30
-
-    # The NTS parsers read untrusted bytes from the key exchange and from
-    # replies. Odd-first inputs to the reply target are sealed, so the
-    # cookie parsing behind the authenticator is reached too. Inputs up to
-    # 64 KiB reach the size caps: a key exchange response's, and a field's.
-    - name: Fuzz the NTS key exchange response parser for 30 seconds
-      run: >
-        mkdir -p fuzz/corpus/nts_ke &&
-        cargo +$NIGHTLY fuzz run --target x86_64-unknown-linux-gnu
-        nts_ke fuzz/corpus/nts_ke -- -max_len=65536 -max_total_time=30
-
-    - name: Fuzz the NTP extension field parser for 30 seconds
-      run: >
-        mkdir -p fuzz/corpus/nts_fields &&
-        cargo +$NIGHTLY fuzz run --target x86_64-unknown-linux-gnu
-        nts_fields fuzz/corpus/nts_fields -- -max_len=65536 -max_total_time=30
-
-    - name: Fuzz NTS reply verification for 30 seconds
-      run: >
-        mkdir -p fuzz/corpus/nts_verify &&
-        cargo +$NIGHTLY fuzz run --target x86_64-unknown-linux-gnu
-        nts_verify fuzz/corpus/nts_verify -- -max_len=65536 -max_total_time=30
-
-    - name: Keep the crashing input
-      if: failure()
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      with:
-        name: fuzz-artifacts
-        path: fuzz/artifacts
+        cargo mutants --workspace --in-diff pr.diff -j 3 --shard "$SHARD/4" -- --locked
 
   # The single required status check: the ruleset names this job, not the
   # matrix legs. Skipped jobs pass only when there were no Rust changes.
   passed:
     if: always()
-    needs: [ changes, format, lint, test, coverage, audit, mutants, fuzz ]
+    needs: [ changes, format, lint, test, coverage, audit, deny, fuzz, mutants ]
     runs-on: ubuntu-latest
     steps:
     - name: Require every job to succeed

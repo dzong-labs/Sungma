@@ -119,6 +119,7 @@ impl<T: TimeSource> LinuxClock<T> {
 }
 
 /// The kernel clock's state, status and `maxerror` in microseconds.
+#[expect(unsafe_code, reason = "adjtimex has no safe wrapper")]
 fn read() -> (c_int, c_int, c_long) {
     // SAFETY: `timex` holds only integers, so all zeros is a valid value.
     let mut timex: libc::timex = unsafe { std::mem::zeroed() };

@@ -1,6 +1,15 @@
 //! The `sungma-check` binary's arguments and stores. Each run is given an
 //! address it can't bind, so none starts a server.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    reason = "a test fails by panicking"
+)]
+
 use std::process::{Command, Output};
 
 use sungma_dynamodb::{Table, local};

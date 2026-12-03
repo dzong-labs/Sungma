@@ -1,0 +1,6 @@
+paths-ignore:
+  # htmx as published, which is upstream's code.
+  - crates/sungma-author/static/htmx.min.js
+  # Design mockups and logo previews, which no build ships.
+  - docs
+  - assets

@@ -1,6 +1,15 @@
 //! Each clock against its contract, with NTP servers simulated on the
 //! loopback interface.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    reason = "a test fails by panicking"
+)]
+
 use std::{
     future::Future,
     net::{SocketAddr, UdpSocket},

@@ -2,10 +2,7 @@
 name = "sungma-clock"
 version.workspace = true
 edition.workspace = true
-
-[lints.rust]
-# cargo-fuzz builds with --cfg fuzzing, which exposes the fuzz entry points.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+license.workspace = true
 
 [features]
 # ManualClock, which a test sets by hand.
@@ -34,3 +31,6 @@ tokio = { workspace = true, features = ["macros", "rt", "test-util", "time"] }
 [[bench]]
 name = "clock"
 harness = false
+
+[lints]
+workspace = true

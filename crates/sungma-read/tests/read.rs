@@ -1,5 +1,14 @@
 //! The API's reads over rows the write context wrote, on the memory table.
 
+#![allow(
+    clippy::expect_used,
+    clippy::indexing_slicing,
+    clippy::panic,
+    clippy::unreachable,
+    clippy::unwrap_used,
+    reason = "a test fails by panicking"
+)]
+
 use std::num::NonZeroU32;
 
 use sungma::{

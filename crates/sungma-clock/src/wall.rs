@@ -951,6 +951,7 @@ mod tests {
 /// The clocks against a model of true time: nodes whose clocks drift and
 /// step within what a sample allows, and whose samples are honest.
 #[cfg(test)]
+#[allow(clippy::unwrap_in_result, reason = "a test fails by panicking")]
 mod simulation {
     use std::sync::Arc;
 
