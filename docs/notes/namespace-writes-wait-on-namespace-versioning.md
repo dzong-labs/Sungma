@@ -62,15 +62,15 @@ Each is answered with the roadmap item that needs it, so the namespace writes sp
 
 ## The clock port
 
-Fact writes and namespace writes draw revisions from one [[revision-clock]], so the clock is a port of its own in `sungma-clock`.
+Fact writes and namespace writes draw revisions from one [[revision-clock]], so the clock is a port of its own, in `bounded-clock`.
 
-- `Clock::now()` returns a `Reading { settled, revision }` that brackets true time, as TrueTime's interval does. `Clock::wait(stamped)` resolves once the clock's `settled` time has passed `stamped.revision`; the adapter supplies the timer, so the base crate needs no async runtime.
+- `Clock::now()` returns a `Reading { earliest, latest }` that brackets actual time. `Clock::wait(until)` resolves once the clock's `earliest` time has passed `until`; the adapter supplies the timer, so the base crate needs no async runtime.
 - The reading's half-width is a worst-case bound, never an average: the error at the last sync (half the round trip) plus the maximum drift rate times the time since. An underestimate reverses revisions silently. On Linux, chrony (`adjtimex` `maxerror`) or AWS ClockBound supply it; Windows reports root delay and dispersion through `w32tm` but has no API for the bound.
-- A single-node adapter, such as SQLite, uses a counter with `settled == revision`, so its wait is free.
-- A writer takes `stamped = now()` while it holds its locks, commits at `stamped.revision`, and calls `wait(stamped)` before acknowledging. Any write that starts after the acknowledgement gets a later revision.
+- A single-node adapter, such as SQLite, uses a counter with `earliest == latest`, so its wait is free.
+- A writer takes `stamped = now()` while it holds its locks, commits at `stamped.latest`, and calls `wait(stamped.latest)` before acknowledging. Any write that starts after the acknowledgement gets a later revision.
 - A read at revision t waits until its node's safe time reaches t, so no write at or before t is still in flight.
 - The writer ports call the clock inside the commit. The domain never ticks it.
-- `Revision` stays in `sungma`; the `Clock` port and `Reading` live in `sungma-clock` with its implementations.
+- `Revision` stays in `sungma`; the `Clock` port and `Reading` live in `bounded-clock` with its implementations.
 
 ## Pieces already in place
 

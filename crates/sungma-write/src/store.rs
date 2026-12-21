@@ -1,7 +1,7 @@
 //! The write ports. A [`FactWriter`] keeps the history of each fact and a
 //! [`NamespaceWriter`] keeps the versions of each namespace; both stamp
 //! their writes from one revision clock, the `Clock` port in
-//! `sungma-clock`, so facts and namespace versions share one timeline.
+//! `bounded-clock`, so facts and namespace versions share one timeline.
 //! [`crate::rows::RowWriter`] serves both over the table.
 //!
 //! `fn ... -> impl Future<Output = ...> + Send` is an `async fn` in a trait
@@ -12,6 +12,7 @@ use std::future::Future;
 
 use thiserror::Error;
 
+use bounded_clock::ClockFault;
 use sungma::{
     graph::Fact,
     id::{NamespaceId, RelationId},
@@ -20,7 +21,6 @@ use sungma::{
     revision::Revision,
     store::StoreError,
 };
-use sungma_clock::ClockFault;
 
 /// One change to the stored facts.
 #[derive(Clone, PartialEq, Eq, Debug)]

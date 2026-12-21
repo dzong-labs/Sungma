@@ -14,6 +14,7 @@
 
 use std::collections::HashMap;
 
+use bounded_clock::Clock;
 use sungma::{
     id::{NamespaceId, RelationId},
     name::{NamespaceName, RelationName},
@@ -23,7 +24,6 @@ use sungma::{
     store::StoreError,
     version::{Constraints, Epochs},
 };
-use sungma_clock::Clock;
 use sungma_names::{
     resolve,
     store::{NameReader, ReadingDictionary},
@@ -37,7 +37,7 @@ use sungma_table::{
     write::{ItemWriter, Work},
 };
 
-use super::{Failure, Printer, RowWriter, Tried, gave_up};
+use super::{Failure, Printer, RowWriter, Tried, gave_up, revision};
 use crate::store::{NamespaceWrite, NamespaceWriteError, NamespaceWriter};
 
 impl From<Failure> for NamespaceWriteError {
@@ -139,7 +139,7 @@ where
         let Some(reading) = self.stamp(seen_head).await? else {
             return Ok(Tried::Lost);
         };
-        let at = reading.revision;
+        let at = revision(reading);
         let entry = match (next, document) {
             (Some(next), Some(document)) => Entry::Version {
                 revision: at,

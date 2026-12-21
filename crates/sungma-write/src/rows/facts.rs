@@ -6,12 +6,12 @@
 
 use std::collections::{HashMap, hash_map};
 
+use bounded_clock::Clock;
 use sungma::{
     graph::{Fact, Subject},
     id::NamespaceId,
     revision::Revision,
 };
-use sungma_clock::Clock;
 use sungma_schema::{
     facts, head,
     namespaces::{self, Entry},
@@ -21,7 +21,7 @@ use sungma_table::{
     write::{ItemWriter, Work},
 };
 
-use super::{Failure, RowWriter, Tried, fits, gave_up};
+use super::{Failure, RowWriter, Tried, fits, gave_up, revision};
 use crate::{
     fact::{check_inserts, opens_span},
     store::{FactWrite, FactWriteError, FactWriter},
@@ -162,7 +162,7 @@ where
         let Some(reading) = self.stamp(seen_head).await? else {
             return Ok(Tried::Lost);
         };
-        let at = reading.revision;
+        let at = revision(reading);
         let mut work = Work::new();
         // The steps that only follow from a pointer the write read.
         let mut spans = Vec::new();

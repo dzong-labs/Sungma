@@ -4,7 +4,7 @@
 #
 #   scripts/linux.sh clippy --workspace --all-targets --all-features --locked
 #   scripts/linux.sh test --workspace --locked
-#   scripts/linux.sh mutants -p sungma-clock -f crates/sungma-clock/src/linux.rs
+#   scripts/linux.sh mutants -p sungma-write -f crates/sungma-write/src/rows/mod.rs
 #
 # The sungma-dynamodb tests reach DynamoDB Local on the host, which
 # scripts/dynamodb.sh starts.

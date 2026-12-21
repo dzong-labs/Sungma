@@ -33,15 +33,6 @@ exclude_re = [
     # Only the wording of a serde error that a namespace document's visitors,
     # which accept every JSON value they are offered, never raise.
     "impl Visitor<'de> for (Text|Json|Leaf|Scalar|Strings)Visitor(<V>)?>::expecting",
-    # The adjtimex call itself: what it returns depends on the host's sync.
-    'linux\.rs:.*replace read ->',
-    # Compiled only by cargo-fuzz, which builds with --cfg fuzzing.
-    "fuzz_(answer|ke_response|fields|verify)",
-    # Compiled only off Linux, and CI runs mutants on Linux.
-    "replace since_start -> u64",
-    # A lookup exactly as old as the stale limit, to the nanosecond, is
-    # either side of it; no test can time one that closely.
-    'servers\.rs:.*replace < with <= in Lookups::start',
     # Whether a read asks DynamoDB for consistency: DynamoDB Local reads
     # every item consistently, so no test can tell the difference.
     'items\.rs:.*replace == with != in <impl ItemReader for DynamoTable>',

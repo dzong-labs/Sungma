@@ -7,15 +7,9 @@ set -euo pipefail
 
 seconds="${1:?usage: scripts/fuzz.sh <seconds per target>}"
 cd "$(dirname "$0")/.."
-for target in document fact schema ntp nts_ke nts_fields nts_verify; do
-  # Inputs up to 64 KiB reach the documents' larger shapes and the NTS
-  # size caps. An NTP reply is 48 bytes, after the 16 of send and receive
-  # times.
-  max_len=65536
-  if [ "$target" = ntp ]; then
-    max_len=64
-  fi
-  options=(-max_len="$max_len" -max_total_time="$seconds")
+for target in document fact schema; do
+  # Inputs up to 64 KiB reach the documents' larger shapes.
+  options=(-max_len=65536 -max_total_time="$seconds")
   if [ -f "fuzz/$target.dict" ]; then
     options+=(-dict="fuzz/$target.dict")
   fi

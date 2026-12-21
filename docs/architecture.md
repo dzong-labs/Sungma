@@ -39,8 +39,8 @@ Dependencies point one way, from the services down to the kernel:
 - `sungma-schema`: where each kind of row lives on the table, shared by the contexts that write and read it.
 - `sungma-names`: names and the ids interned for them.
 - `sungma-lang`: namespace documents and fact JSON, parsed into the kernel's model and printed back.
-- `sungma-clock`: the revision clock.
 - `sungma-http`: what the HTTP services share.
+- `bounded-clock`, a Git dependency rather than a workspace crate: the revision clock. See [the clock spec](specs/clock.md).
 - `sungma-check`, `sungma-read` and `sungma-write`: the services, each a library with its binary behind the `server` feature.
 - `sungma-node`: one node's contexts wired over one table, for tests and development.
 - `sungma-bff` and `sungma-author`: the BFF and Author.
@@ -50,7 +50,7 @@ Dependencies point one way, from the services down to the kernel:
 - **Every answer names a revision.** A check is answered at a revision, and a decision records it with the facts that proved it, so it can be replayed.
 - **Fail closed.** A subject is outside a subjectset unless a fact puts it there, and a namespace that names an undeclared relation or forms a cycle is refused.
 - **Bounded work.** Every input has a limit: request bodies, names, documents, rewrite nesting, subjectsets per check and rows per write.
-- **Failures are values.** Lints deny `unwrap`, `expect`, `panic!` and indexing, in tests as well as production code. `unsafe` is denied except for two Linux system calls that read the kernel clock.
+- **Failures are values.** Lints deny `unwrap`, `expect`, `panic!` and indexing, in tests as well as production code. `unsafe` is forbidden.
 - **Injected time.** Revisions come from a `Clock`, and time from a `TimeSource`, so tests control both.
 - **The table knows nothing of meaning.** Each context owns its keys and shapes, and the store can change without the contexts changing.
 - **Tokens stay on the server.** Author's browser holds a session cookie, never a token.

@@ -45,13 +45,13 @@ The design applies Saltzer and Schroeder's principles, and the requirements foll
 | --- | --- | --- |
 | Incorrect authorization (CWE-863) | One evaluator, at a revision, with the grounds for each `allowed` | Closure and decision tests, and the Kleene-logic property: `crates/sungma-check/tests/closure.rs`, `decision.rs` |
 | Uncontrolled resource consumption (CWE-400, CWE-674) | Limits on body size, names, documents, expression length, rewrite nesting, subjectsets per check and rows per write; an explicit stack, not recursion, for cycle search | Limit tests in `crates/sungma/tests/namespace.rs`, `crates/sungma-lang/tests/namespace.rs` and `crates/sungma-write/tests/facts.rs` |
-| Crashes on malformed input (CWE-20, CWE-248) | Production code denies `unwrap`, `expect`, `panic!` and indexing by lint, each exception marked with its reason | Seven fuzz targets with AddressSanitizer, debug assertions and overflow checks: `fuzz/`; "never panics" properties for every document parser |
-| Memory corruption (CWE-787, CWE-416) | Safe Rust: the workspace denies `unsafe`, with two marked exceptions, the `adjtimex` and `clock_gettime` system calls | The workspace lints, and a CI check that every crate inherits them |
+| Crashes on malformed input (CWE-20, CWE-248) | Production code denies `unwrap`, `expect`, `panic!` and indexing by lint, each exception marked with its reason | Three fuzz targets with AddressSanitizer, debug assertions and overflow checks: `fuzz/`; "never panics" properties for every document parser |
+| Memory corruption (CWE-787, CWE-416) | Safe Rust: the workspace forbids `unsafe` | The workspace lints, and a CI check that every crate inherits them |
 | Cross-site request forgery (CWE-352) | State changes need `HX-Request: true`; the session cookie is `SameSite=Lax` | `crates/sungma-bff/tests/bff.rs` |
 | Session fixation (CWE-384) | The session id changes at sign-in | `crates/sungma-bff/tests/bff.rs` |
 | Broken ID token validation (CWE-347) | Signature, issuer, audience, expiry and nonce checked; symmetric algorithms refused; same subject on refresh | `crates/sungma-bff/tests/bff.rs`, including a token signed with HS256 |
 | Injection into logs and responses (CWE-117) | Quoted input capped at 64 bytes with control and bidirectional characters escaped | `crates/sungma/tests/name.rs`, `crates/sungma-lang/tests/fact.rs` |
-| Hostile time servers | A majority of servers must share a range; NTS replies authenticated with AES-SIV | Clock properties in `crates/sungma-clock/src/wall.rs` and `ntp.rs`; NTS tests in `crates/sungma-clock/tests/nts.rs` |
+| Hostile time servers | A majority of servers must share a range; NTS replies authenticated with AES-SIV | bounded-clock's clock properties, NTS tests and fuzz targets, at the commit `Cargo.toml` pins |
 | Vulnerable or untrusted dependencies (CWE-1104) | cargo audit on both lockfiles, cargo-deny, Dependabot, actions pinned by SHA | CI's `audit` and `deny` jobs |
 
 ## Gaps

@@ -1,5 +1,6 @@
 //! The write services over the in-memory store.
 
+use bounded_clock::ClockFault;
 use sungma::{
     name::{FactName, NamespaceName, RelationName, SubjectName},
     namespace::{Constraint, Namespace, NamespaceError},
@@ -9,7 +10,6 @@ use sungma::{
     store::StoreError,
 };
 use sungma_check::store::FactReader;
-use sungma_clock::ClockFault;
 use sungma_names::{resolve, store::Dictionary, store::Pool};
 use sungma_node::testkit::World;
 use sungma_write::{

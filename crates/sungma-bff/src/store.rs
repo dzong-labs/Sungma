@@ -1,8 +1,8 @@
 use std::{fmt, sync::Arc};
 
 use async_trait::async_trait;
+use bounded_clock::TimeSource;
 use serde::Deserialize;
-use sungma_clock::TimeSource;
 use tower_sessions::{
     SessionStore,
     session::{Id, Record},
@@ -90,8 +90,8 @@ fn generation(record: &Record) -> Option<u64> {
 mod tests {
     use std::time::Duration;
 
+    use bounded_clock::ManualTime;
     use serde_json::json;
-    use sungma_clock::ManualTime;
     use tower_sessions::{MemoryStore, cookie::time::OffsetDateTime};
 
     use super::*;

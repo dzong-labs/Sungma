@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use thiserror::Error;
 
+use bounded_clock::ClockFault;
 use sungma::{
     graph::Fact,
     id::{NamespaceId, RelationId},
@@ -13,7 +14,6 @@ use sungma::{
     revision::Revision,
     store::StoreError,
 };
-use sungma_clock::ClockFault;
 use sungma_names::{
     resolve::{self, ResolveError, UnknownName},
     store::Dictionary,

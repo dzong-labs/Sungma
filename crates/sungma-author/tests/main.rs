@@ -3,8 +3,8 @@
 
 use std::{process::Output, sync::Arc};
 
+use bounded_clock::OsTime;
 use sungma_bff::testkit::{CLIENT_ID, CLIENT_SECRET, FakeIdp};
-use sungma_clock::OsTime;
 
 /// What a run that got as far as binding reports.
 const UNBOUND: &str = "invalid socket address";

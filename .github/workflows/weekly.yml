@@ -62,7 +62,6 @@ jobs:
         cargo test --locked --release -p sungma-table --test key
         cargo test --locked --release -p sungma-names --test intern
         cargo test --locked --release -p sungma-check --test closure
-        cargo test --locked --release -p sungma-clock --lib
 
   reproducible:
     runs-on: ubuntu-latest

@@ -7,12 +7,12 @@ use axum::{
     body::Body,
     http::{Response, StatusCode, header},
 };
+use bounded_clock::ManualTime;
 use http_body_util::BodyExt;
 use sungma_bff::{
     Bff,
     testkit::{Browser, FakeIdp, SUBJECT, location},
 };
-use sungma_clock::ManualTime;
 use tower_sessions::MemoryStore;
 
 /// 2027-01-15, in nanoseconds since the Unix epoch.

@@ -3,9 +3,9 @@
 
 use std::{env, error::Error, sync::Arc};
 
+use bounded_clock::OsTime;
 use sungma_author::Settings;
 use sungma_bff::Bff;
-use sungma_clock::OsTime;
 use tower_sessions::MemoryStore;
 
 #[tokio::main]

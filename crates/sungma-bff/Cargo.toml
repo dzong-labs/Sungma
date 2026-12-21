@@ -12,7 +12,7 @@ testkit = [
     "dep:serde_json",
     "dep:tower",
     "tokio/net",
-    "sungma-clock/test-util",
+    "bounded-clock/test-util",
     "tower-sessions/memory-store",
 ]
 
@@ -20,13 +20,13 @@ testkit = [
 async-trait = "0.1.92"
 axum.workspace = true
 base64 = { version = "0.23.1", optional = true }
+bounded-clock.workspace = true
 chrono = { version = "0.4.42", default-features = false }
 openidconnect = "4.1.0"
 parking_lot.workspace = true
 rcgen = { workspace = true, optional = true }
 serde.workspace = true
 serde_json = { workspace = true, optional = true }
-sungma-clock.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync"] }
 tower = { workspace = true, optional = true, features = ["util"] }

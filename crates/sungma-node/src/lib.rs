@@ -10,14 +10,13 @@ pub mod testkit;
 
 use std::{num::NonZeroU32, sync::Arc};
 
+use bounded_clock::{Clock, DevClock};
 use sungma::{
     name::{NamespaceName, RelationName},
     namespace::Namespace,
-    revision::Revision,
     store::StoreError,
 };
 use sungma_check::rows::RowReader;
-use sungma_clock::{Clock, DevClock};
 use sungma_lang::{fact, namespace};
 use sungma_names::intern::LeasingInterner;
 use sungma_names::store::ReadingDictionary;
@@ -153,8 +152,11 @@ where
     /// restarted node doesn't reuse a revision already committed.
     pub async fn dev(table: E, sequence: S) -> Result<Self, StoreError> {
         let head = sungma_schema::head::read(&table, Consistency::Strong).await?;
-        let clock = DevClock::starting_after(head.unwrap_or(Revision(0)));
-        Ok(Self::new(table, sequence, clock))
+        Ok(Self::new(
+            table,
+            sequence,
+            sungma_write::rows::dev_clock(head),
+        ))
     }
 }
 

@@ -30,11 +30,11 @@ thiserror.workspace = true
 tokio = { workspace = true, optional = true, features = ["macros", "rt-multi-thread", "net"] }
 
 [dev-dependencies]
+bounded-clock.workspace = true
 http-body-util.workspace = true
 proptest.workspace = true
 serde_json.workspace = true
 sungma-check = { path = ".", features = ["server"] }
-sungma-clock.workspace = true
 sungma-lang.workspace = true
 sungma-names.workspace = true
 sungma-node = { workspace = true, features = ["testkit"] }
