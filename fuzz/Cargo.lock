@@ -45,6 +45,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
 
 [[package]]
+name = "aws-lc-rs"
+version = "1.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2dbbdc8722ddc7f6da71858a981715a41419aec33c97fee383567cece1b67ba8"
+dependencies = [
+ "aws-lc-sys",
+ "zeroize",
+]
+
+[[package]]
+name = "aws-lc-sys"
+version = "0.48.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "82ec955e13eec806cd038e664fd67b891ed5df90d973b525ce6b61464f0e2563"
+dependencies = [
+ "cc",
+ "cmake",
+ "dunce",
+ "pkg-config",
+]
+
+[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -57,6 +79,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa"
 dependencies = [
  "hybrid-array",
+]
+
+[[package]]
+name = "bounded-clock"
+version = "0.1.0"
+source = "git+https://github.com/dzong-labs/bounded-clock?rev=cf5ae43c95fad08e7822f03b91dbd0bf31420591#cf5ae43c95fad08e7822f03b91dbd0bf31420591"
+dependencies = [
+ "aes-siv",
+ "getrandom 0.4.3",
+ "libc",
+ "parking_lot",
+ "rustls",
+ "thiserror",
+ "tokio",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -97,6 +134,15 @@ dependencies = [
  "cipher",
  "dbl",
  "digest",
+]
+
+[[package]]
+name = "cmake"
+version = "0.1.58"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0f78a02292a74a88ac736019ab962ece0bc380e3f977bf72e376c5d78ff0678"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
@@ -168,6 +214,12 @@ dependencies = [
  "crypto-common",
  "ctutils",
 ]
+
+[[package]]
+name = "dunce"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "find-msvc-tools"
@@ -298,6 +350,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
+name = "pkg-config"
+version = "0.3.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
+
+[[package]]
 name = "proc-macro2"
 version = "1.0.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -352,12 +410,12 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.46"
+version = "0.23.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
+checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
 dependencies = [
+ "aws-lc-rs",
  "once_cell",
- "ring",
  "rustls-pki-types",
  "rustls-webpki",
  "subtle",
@@ -379,6 +437,7 @@ version = "0.103.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e3a0760a887c14823fca5a1c970b01d47c328c696c0c64829d1df50e8f853fd5"
 dependencies = [
+ "aws-lc-rs",
  "ring",
  "rustls-pki-types",
  "untrusted",
@@ -471,27 +530,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "sungma-clock"
-version = "0.1.0"
-dependencies = [
- "aes-siv",
- "getrandom 0.4.3",
- "libc",
- "parking_lot",
- "rustls",
- "sungma",
- "thiserror",
- "tokio",
- "webpki-roots",
-]
-
-[[package]]
 name = "sungma-fuzz"
 version = "0.0.0"
 dependencies = [
  "libfuzzer-sys",
  "sungma",
- "sungma-clock",
  "sungma-lang",
  "sungma-node",
 ]
@@ -521,10 +564,10 @@ dependencies = [
 name = "sungma-node"
 version = "0.1.0"
 dependencies = [
+ "bounded-clock",
  "serde_json",
  "sungma",
  "sungma-check",
- "sungma-clock",
  "sungma-lang",
  "sungma-names",
  "sungma-schema",
@@ -553,9 +596,9 @@ dependencies = [
 name = "sungma-write"
 version = "0.1.0"
 dependencies = [
+ "bounded-clock",
  "parking_lot",
  "sungma",
- "sungma-clock",
  "sungma-names",
  "sungma-schema",
  "sungma-table",

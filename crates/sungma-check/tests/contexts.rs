@@ -4,12 +4,12 @@
 
 use std::sync::Arc;
 
+use bounded_clock::DevClock;
 use sungma::{id::NamespaceId, revision::Revision};
 use sungma_check::{
     rows::RowReader,
     store::{FactReader, NamespaceReader},
 };
-use sungma_clock::DevClock;
 use sungma_names::read::NameRows;
 use sungma_names::store::Pool;
 use sungma_table::{

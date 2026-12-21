@@ -2,6 +2,7 @@
 
 use std::num::NonZeroU32;
 
+use bounded_clock::DevClock;
 use sungma::{
     graph::Fact,
     name::{FactName, NamespaceName, RelationName, SubjectName, SubjectsetName},
@@ -9,7 +10,6 @@ use sungma::{
     revision::Revision,
     rewrite::Rewrite,
 };
-use sungma_clock::DevClock;
 use sungma_lang::namespace;
 use sungma_names::intern::LeasingInterner;
 use sungma_names::{read::NameRows, write::NameRowWriter};

@@ -8,13 +8,13 @@
 mod facts;
 mod namespaces;
 
+use bounded_clock::{Clock, ClockFault, DevClock, Nanos, Reading};
 use sungma::{
     name::{NamespaceName, RelationName},
     namespace::Namespace,
     revision::Revision,
     store::StoreError,
 };
-use sungma_clock::{Clock, ClockFault, DevClock, Reading};
 use sungma_schema::head;
 use sungma_table::{
     read::{Consistency, ItemReader},
@@ -81,8 +81,7 @@ impl<R: ItemReader + Sync, W, N, P> RowWriter<R, W, DevClock, N, P> {
     /// a restarted writer doesn't reuse a revision already committed.
     pub async fn dev(reader: R, items: W, names: N, printer: P) -> Result<Self, StoreError> {
         let head = head::read(&reader, Consistency::Strong).await?;
-        let clock = DevClock::starting_after(head.unwrap_or(Revision(0)));
-        Ok(Self::new(reader, items, clock, names, printer))
+        Ok(Self::new(reader, items, dev_clock(head), names, printer))
     }
 }
 
@@ -123,7 +122,7 @@ where
     async fn stamp(&self, head: Option<Revision>) -> Result<Option<Reading>, ClockFault> {
         let reading = self.clock.now()?;
         match head {
-            Some(head) if reading.revision <= head => {
+            Some(head) if revision(reading) <= head => {
                 self.catch_up(head).await?;
                 Ok(None)
             }
@@ -133,12 +132,7 @@ where
 
     /// Moves the clock past `last`, a revision another writer stamped.
     async fn catch_up(&self, last: Revision) -> Result<(), ClockFault> {
-        self.clock
-            .wait(Reading {
-                settled: last,
-                revision: last,
-            })
-            .await
+        self.clock.wait(nanos(last)).await
     }
 
     /// Commits `work`, whose first step moves the head from `head`. When
@@ -183,9 +177,24 @@ where
 
     /// Waits out the write's commit-wait, then gives its revision.
     async fn settle(&self, reading: Reading) -> Result<Revision, ClockFault> {
-        self.clock.wait(reading).await?;
-        Ok(reading.revision)
+        self.clock.wait(reading.latest).await?;
+        Ok(revision(reading))
     }
+}
+
+/// A [`DevClock`] that starts after `head`, so it doesn't reuse a revision
+/// already committed.
+pub fn dev_clock(head: Option<Revision>) -> DevClock {
+    DevClock::starting_after(head.map_or(Nanos(0), nanos))
+}
+
+/// The revision a reading stamps: actual time is not yet past it.
+fn revision(reading: Reading) -> Revision {
+    Revision(reading.latest.0)
+}
+
+fn nanos(revision: Revision) -> Nanos {
+    Nanos(revision.0)
 }
 
 fn gave_up() -> StoreError {

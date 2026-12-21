@@ -14,9 +14,9 @@ use axum::{
     body::Body,
     http::{Request, StatusCode},
 };
+use bounded_clock::DevClock;
 use http_body_util::BodyExt;
 use serde_json::Value;
-use sungma_clock::DevClock;
 use sungma_dynamodb::{Table, items::DynamoTable, local};
 use sungma_table::{
     memory::{MemorySequence, MemoryTable},

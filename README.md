@@ -80,13 +80,13 @@ Before 1.0, a minor release can change the documents or the API; only the latest
 
 `rust-toolchain.toml` installs the stable toolchain with clippy, rustfmt and rust-analyzer. Enable the hooks once per clone. Before each commit they check formatting, lints, docs and tests; before each push, coverage, the dependency audit and `cargo deny`, as CI does. The push checks need `cargo-llvm-cov`, `cargo-audit` and `cargo-deny`. Mutation testing of a branch's changes runs in CI only.
 
-`deny.toml` allows crates only from crates.io and under permissive licenses, and bans wildcard versions and OpenSSL. Failures are values, tests included: the workspace lints deny `unwrap`, `expect`, `panic!` and indexing in every workspace crate, and deny `unsafe` except for two Linux system calls in `sungma-clock`. CI checks that every crate inherits them.
+`deny.toml` allows crates only from crates.io, and bounded-clock from its Git repository, under permissive licenses, and bans wildcard versions and OpenSSL. Failures are values, tests included: the workspace lints deny `unwrap`, `expect`, `panic!` and indexing in every workspace crate, and forbid `unsafe`. CI checks that every crate inherits them.
 
 ```sh
 git config core.hooksPath .githooks
 ```
 
-`fuzz/` holds `cargo-fuzz` targets for the namespace, schema and fact document parsers and for the NTP and NTS parsers. Each pull request fuzzes every target for 30 seconds, and the weekly workflow fuzzes each for ten minutes, runs the property tests with 100,000 cases, checks that the release build is reproducible, and measures branch coverage. `scripts/reproducible.sh` builds the release binaries twice, from two copies of the tree, and compares them bit for bit. Locally, with a nightly toolchain and `cargo-fuzz`:
+`fuzz/` holds `cargo-fuzz` targets for the namespace, schema and fact document parsers. Each pull request fuzzes every target for 30 seconds, and the weekly workflow fuzzes each for ten minutes, runs the property tests with 100,000 cases, checks that the release build is reproducible, and measures branch coverage. `scripts/reproducible.sh` builds the release binaries twice, from two copies of the tree, and compares them bit for bit. Locally, with a nightly toolchain and `cargo-fuzz`:
 
 ```sh
 NIGHTLY=nightly-2026-10-01 scripts/fuzz.sh 60

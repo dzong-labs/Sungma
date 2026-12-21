@@ -24,17 +24,17 @@ required-features = ["server"]
 # an unmaintained crate.
 askama = { version = "0.16.1", default-features = false, features = ["derive", "std"] }
 axum.workspace = true
+bounded-clock.workspace = true
 sungma-bff.workspace = true
-sungma-clock.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, optional = true }
 tower-sessions = "0.15.0"
 
 [dev-dependencies]
+bounded-clock = { workspace = true, features = ["test-util"] }
 http-body-util.workspace = true
 sungma-author = { path = ".", features = ["server"] }
 sungma-bff = { workspace = true, features = ["testkit"] }
-sungma-clock = { workspace = true, features = ["test-util"] }
 tokio = { workspace = true, features = ["macros", "process", "rt"] }
 tower-sessions = { version = "0.15.0", features = ["memory-store"] }
 

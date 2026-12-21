@@ -50,7 +50,7 @@ The host names one identity provider, as [Sungma is single-tenant](sungma-is-sin
 
 ## Time servers
 
-Revisions come from the revision clock, [specified here](../specs/clock.md). The system clock asks several servers and keeps only the range a majority shares, so a minority of wrong or hostile servers can't move it. Over NTS, the key exchange is TLS 1.3, verified against Mozilla's root certificates or a pinned certificate authority. Every reply must be authenticated with AES-SIV and echo the request's random identifier. The binaries today run on the development clock, a counter, so no server's reply reaches a revision they stamp.
+Revisions come from the revision clock, built in bounded-clock; [the clock spec](../specs/clock.md) says how Sungma uses it. The system clock asks several servers and keeps only the range a majority shares, so a minority of wrong or hostile servers can't move it. Over NTS, the key exchange is TLS 1.3, verified against Mozilla's root certificates or a pinned certificate authority. Every reply must be authenticated with AES-SIV and echo the request's random identifier. The binaries today run on the development clock, a counter, so no server's reply reaches a revision they stamp.
 
 ## The table
 

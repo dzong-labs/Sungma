@@ -19,13 +19,13 @@ required-features = ["server"]
 
 [dependencies]
 axum = { workspace = true, optional = true }
+bounded-clock.workspace = true
 parking_lot.workspace = true
 proptest = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
 serde_json = { workspace = true, optional = true, features = ["raw_value"] }
 sungma.workspace = true
 sungma-check = { workspace = true, optional = true }
-sungma-clock.workspace = true
 sungma-dynamodb = { workspace = true, optional = true }
 sungma-http = { workspace = true, optional = true }
 sungma-lang = { workspace = true, optional = true }
@@ -36,9 +36,9 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["sync"] }
 
 [dev-dependencies]
+bounded-clock = { workspace = true, features = ["test-util"] }
 http-body-util.workspace = true
 serde_json.workspace = true
-sungma-clock = { workspace = true, features = ["test-util"] }
 sungma-dynamodb.workspace = true
 sungma-write = { path = ".", features = ["testkit", "server"] }
 sungma-node = { workspace = true, features = ["testkit"] }

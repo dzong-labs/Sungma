@@ -9,6 +9,7 @@ pub mod rows;
 
 use std::{collections::HashSet, future::Future, sync::Arc};
 
+use bounded_clock::DevClock;
 use proptest::{prop_assert, prop_assert_eq, test_runner::TestCaseError};
 use sungma::{
     graph::{Fact, Resource, Subject, Subjectset},
@@ -26,7 +27,6 @@ use sungma_check::{
     store::FactReader,
     store::NamespaceReader,
 };
-use sungma_clock::DevClock;
 use sungma_lang::namespace;
 use sungma_names::store::Pool;
 use sungma_names::{read::NameRows, store::NameWriter, write::NameRowWriter};

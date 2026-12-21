@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
+use bounded_clock::DevClock;
 use sungma::revision::Revision;
 use sungma_check::store::FactReader;
-use sungma_clock::DevClock;
 use sungma_names::store::InternError;
 use sungma_names::{resolve, store::Dictionary, store::Pool};
 use sungma_node::{Node, SeedError, testkit::World};

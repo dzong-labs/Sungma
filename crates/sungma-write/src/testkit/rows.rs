@@ -11,6 +11,7 @@ use std::sync::{
 
 use parking_lot::Mutex;
 
+use bounded_clock::{DevClock, Nanos};
 use sungma::{
     graph::{Fact, Resource, Subject, Subjectset},
     id::{NamespaceId, RelationId},
@@ -23,7 +24,6 @@ use sungma_check::{
     rows::RowReader,
     store::{FactReader, NamespaceReader},
 };
-use sungma_clock::DevClock;
 use sungma_names::store::{NameWriter, Pool};
 use sungma_names::{read::NameRows, write::NameRowWriter};
 use sungma_table::{
@@ -599,7 +599,7 @@ pub async fn an_insert_racing_a_drop_lands_before_it_or_not_at_all<E: Table>(
         let table = make.make().await?;
         let first = declared(&table).await?;
         // Far ahead, so the head never refuses the insert.
-        let facts = writer(&table, DevClock::starting_after(Revision(1000)));
+        let facts = writer(&table, DevClock::starting_after(Nanos(1000)));
         let namespaces = writer(&table, DevClock::default());
         let grants: Vec<_> = (0..40)
             .map(|i| Insert(owner("a", &format!("p{i}"))))

@@ -46,8 +46,8 @@ Tests come with the change, written first where you can. New behaviour gets test
 
 ## Code
 
-- No `unsafe` outside the two Linux system calls in `sungma-clock`, `adjtimex` and `clock_gettime`.
-- Time comes from `sungma-clock`'s `TimeSource` and `Clock`, never `SystemTime` directly, so tests can control it.
+- No `unsafe`: the workspace forbids it.
+- Time comes from `bounded-clock`'s `TimeSource` and `Clock`, never `SystemTime` directly, so tests can control it.
 - Never commit a real key, token or client secret. Tests generate their keys and certificates at run time, and `scripts/rauthy.sh` writes its development secrets to the Git-ignored `.rauthy` folder.
 - Cryptography goes through the existing libraries (`rustls`, `aes-siv`, `openidconnect`). Don't implement a primitive.
 - A new dependency needs a reason in the pull request. Prefer well-maintained crates with few dependencies of their own.

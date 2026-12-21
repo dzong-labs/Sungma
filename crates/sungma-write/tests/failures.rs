@@ -6,9 +6,8 @@ mod common;
 use std::{ops::Range, sync::Arc};
 
 use axum::{Router, http::StatusCode};
+use bounded_clock::{Clock, ClockFault, DevClock, ManualClock, Nanos, Reading};
 use serde_json::{Value, json};
-use sungma::revision::Revision;
-use sungma_clock::{Clock, ClockFault, DevClock, ManualClock, Reading};
 use sungma_table::{
     TableError,
     item::Item,
@@ -119,8 +118,8 @@ async fn a_store_that_fails_is_a_bad_gateway() -> TestResult {
 /// A writer whose clock can't give a revision it trusts.
 fn faulted() -> Router {
     let clock = ManualClock::new(Reading {
-        revision: Revision(1),
-        settled: Revision(1),
+        earliest: Nanos(1),
+        latest: Nanos(1),
     });
     clock.fault(ClockFault::Drifted);
     app(

@@ -9,23 +9,18 @@ edition = "2024"
 license = "Apache-2.0"
 
 [workspace.dependencies]
-aes-siv = "0.8.0"
 aws-sdk-dynamodb = { version = "1.130.0", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
 axum = "0.8.9"
-divan = "0.1.21"
-getrandom = "0.4.3"
+bounded-clock = { version = "0.1.0", git = "https://github.com/dzong-labs/bounded-clock", rev = "cf5ae43c95fad08e7822f03b91dbd0bf31420591" }
 http-body-util = "0.1.5"
-libc = "0.2.190"
 parking_lot = "0.13.0"
 proptest = "1.11.0"
 rcgen = "0.14.10"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.151"
 sungma = { version = "0.1.0", path = "crates/sungma" }
 sungma-bff = { version = "0.1.0", path = "crates/sungma-bff" }
 sungma-check = { version = "0.1.0", path = "crates/sungma-check" }
-sungma-clock = { version = "0.1.0", path = "crates/sungma-clock" }
 sungma-table = { version = "0.1.0", path = "crates/sungma-table" }
 sungma-dynamodb = { version = "0.1.0", path = "crates/sungma-dynamodb" }
 sungma-http = { version = "0.1.0", path = "crates/sungma-http" }
@@ -38,14 +33,9 @@ sungma-write = { version = "0.1.0", path = "crates/sungma-write" }
 thiserror = "2.0.21"
 tokio = "1.53.2"
 tower = "0.5.3"
-webpki-roots = "1.0.9"
 
 [workspace.lints.rust]
-# sungma-clock reads the kernel clock through libc, so unsafe is denied
-# rather than forbidden; each exception is marked where it is.
-unsafe_code = "deny"
-# cargo-fuzz builds with --cfg fuzzing, which exposes the fuzz entry points.
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+unsafe_code = "forbid"
 
 # No code panics, tests included: failures are values, and tests return
 # Result and propagate with ?. assert! and its kin are how a test fails.

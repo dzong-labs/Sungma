@@ -48,12 +48,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "anstyle"
-version = "1.0.14"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "940b3a0ca603d1eade50a4846a2afffd5ef57a9feac2c0e2ec2e14f9ead76000"
-
-[[package]]
 name = "arc-swap"
 version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -624,6 +618,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bounded-clock"
+version = "0.1.0"
+source = "git+https://github.com/dzong-labs/bounded-clock?rev=cf5ae43c95fad08e7822f03b91dbd0bf31420591#cf5ae43c95fad08e7822f03b91dbd0bf31420591"
+dependencies = [
+ "aes-siv",
+ "getrandom 0.4.4",
+ "libc",
+ "parking_lot 0.13.0",
+ "rustls",
+ "thiserror 2.0.21",
+ "tokio",
+ "webpki-roots",
+]
+
+[[package]]
 name = "bs58"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -715,32 +724,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "clap"
-version = "4.6.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa8876b300ab35ba921adea3dfd70157a46249b33f95c9084ae5709785478946"
-dependencies = [
- "clap_builder",
-]
-
-[[package]]
-name = "clap_builder"
-version = "4.6.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec0797fb7aeb1406c84efac526901f7ec3ead2124f946b494e72879d4b54704d"
-dependencies = [
- "anstyle",
- "clap_lex",
- "terminal_size",
-]
-
-[[package]]
-name = "clap_lex"
-version = "1.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c133bc6a41be0d194c306b5506d15e6feeea7b1d6604bd3f8310dfb2ca96486"
-
-[[package]]
 name = "cmac"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -765,12 +748,6 @@ name = "cmov"
 version = "0.5.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
-
-[[package]]
-name = "condtype"
-version = "1.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "baf0a07a401f374238ab8e2f11a104d2851bf9ce711ec69804834de8af45c7af"
 
 [[package]]
 name = "const-oid"
@@ -1082,31 +1059,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.6",
-]
-
-[[package]]
-name = "divan"
-version = "0.1.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a405457ec78b8fe08b0e32b4a3570ab5dff6dd16eb9e76a5ee0a9d9cbd898933"
-dependencies = [
- "cfg-if",
- "clap",
- "condtype",
- "divan-macros",
- "libc",
- "regex-lite",
-]
-
-[[package]]
-name = "divan-macros"
-version = "0.1.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9556bc800956545d6420a640173e5ba7dfa82f38d3ea5a167eb555bc69ac3323"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
 ]
 
 [[package]]
@@ -2694,9 +2646,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.46"
+version = "0.23.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
+checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
 dependencies = [
  "aws-lc-rs",
  "once_cell",
@@ -3119,10 +3071,10 @@ version = "0.1.0"
 dependencies = [
  "askama",
  "axum",
+ "bounded-clock",
  "http-body-util",
  "sungma-author",
  "sungma-bff",
- "sungma-clock",
  "thiserror 2.0.21",
  "tokio",
  "tower-sessions",
@@ -3135,6 +3087,7 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.23.1",
+ "bounded-clock",
  "chrono",
  "http-body-util",
  "openidconnect",
@@ -3143,7 +3096,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sungma-bff",
- "sungma-clock",
  "thiserror 2.0.21",
  "tokio",
  "tower",
@@ -3155,6 +3107,7 @@ name = "sungma-check"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "bounded-clock",
  "http-body-util",
  "parking_lot 0.13.0",
  "proptest",
@@ -3162,7 +3115,6 @@ dependencies = [
  "serde_json",
  "sungma",
  "sungma-check",
- "sungma-clock",
  "sungma-dynamodb",
  "sungma-http",
  "sungma-lang",
@@ -3174,25 +3126,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tower",
-]
-
-[[package]]
-name = "sungma-clock"
-version = "0.1.0"
-dependencies = [
- "aes-siv",
- "divan",
- "getrandom 0.4.4",
- "libc",
- "parking_lot 0.13.0",
- "proptest",
- "rcgen",
- "rustls",
- "sungma",
- "sungma-clock",
- "thiserror 2.0.21",
- "tokio",
- "webpki-roots",
 ]
 
 [[package]]
@@ -3251,10 +3184,10 @@ dependencies = [
 name = "sungma-node"
 version = "0.1.0"
 dependencies = [
+ "bounded-clock",
  "serde_json",
  "sungma",
  "sungma-check",
- "sungma-clock",
  "sungma-lang",
  "sungma-names",
  "sungma-node",
@@ -3270,11 +3203,11 @@ name = "sungma-read"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "bounded-clock",
  "http-body-util",
  "serde",
  "serde_json",
  "sungma",
- "sungma-clock",
  "sungma-dynamodb",
  "sungma-http",
  "sungma-lang",
@@ -3314,6 +3247,7 @@ name = "sungma-write"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "bounded-clock",
  "http-body-util",
  "parking_lot 0.13.0",
  "proptest",
@@ -3321,7 +3255,6 @@ dependencies = [
  "serde_json",
  "sungma",
  "sungma-check",
- "sungma-clock",
  "sungma-dynamodb",
  "sungma-http",
  "sungma-lang",
@@ -3398,16 +3331,6 @@ dependencies = [
  "fastrand",
  "getrandom 0.3.4",
  "once_cell",
- "rustix",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "terminal_size"
-version = "0.4.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "230a1b821ccbd75b185820a1f1ff7b14d21da1e442e22c0863ea5f08771a8874"
-dependencies = [
  "rustix",
  "windows-sys 0.61.2",
 ]

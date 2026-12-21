@@ -43,3 +43,5 @@ deny = [
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# bounded-clock is published by Git only, pinned to a commit in Cargo.toml.
+allow-git = ["https://github.com/dzong-labs/bounded-clock"]
