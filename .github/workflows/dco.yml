@@ -6,8 +6,7 @@ name: DCO
 # so on a pull request GitHub says Dependabot opened, Dependabot's own
 # commits are exempt; anyone else's commits on it are still checked. In the
 # merge queue the check only reports success: the pull request's commits
-# passed it before they could be queued, and the squash commit GitHub
-# writes for the queue carries no sign-off.
+# passed it before they could be queued.
 on:
   pull_request:
     branches: [ "main" ]
