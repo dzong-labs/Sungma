@@ -14,4 +14,4 @@ The clock every write is versioned from, whose revisions order writes as they ha
 
 ## Rationale
 
-A namespace version is identified by its revision, and a fact's span opens and closes at revisions, so every write takes its version from this one clock. Spans, snapshots and catalogs are all measured against it. A revision is a timestamp, or a counter on a single node. A writer waits until actual time is past its revision before it acknowledges, which keeps revisions in real-time order across nodes; see [[clock]].
+A namespace version is identified by its revision, and a fact's span opens and closes at revisions, so every write takes its version from this one clock. Spans, snapshots and catalogs are all measured against it. A revision is a timestamp, or a counter on a single node. Commit-wait keeps revisions in real-time order across nodes; see [[clock]].
