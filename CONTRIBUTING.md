@@ -38,7 +38,7 @@ Enable the hooks once per clone:
 git config core.hooksPath .githooks
 ```
 
-The prepare-commit-msg hook signs off each commit. The pre-commit and pre-push hooks start DynamoDB Local in podman with `scripts/dynamodb.sh`, and the pre-push hook needs `cargo-llvm-cov`, `cargo-audit` and `cargo-deny`. Mutation testing runs in CI, or locally on Linux in podman with `scripts/linux.sh mutants`, which like CI tests only the lines changed since the branch left `origin/main`. Install cargo-mutants into the container's tools volume once with `scripts/linux.sh install --locked --root /tools cargo-mutants@27.1.0`.
+The prepare-commit-msg hook signs off each commit, and the commit-msg hook requires a `Fixes #N` line naming the issue the change implements, or `Fixes N/A` when there is none. The `Issue` check holds each pull request's description to the same rule. The pre-commit and pre-push hooks start DynamoDB Local in podman with `scripts/dynamodb.sh`, and the pre-push hook needs `cargo-llvm-cov`, `cargo-audit` and `cargo-deny`. Mutation testing runs in CI, or locally on Linux in podman with `scripts/linux.sh mutants`, which like CI tests only the lines changed since the branch left `origin/main`. Install cargo-mutants into the container's tools volume once with `scripts/linux.sh install --locked --root /tools cargo-mutants@27.1.0`.
 
 ## Tests
 
