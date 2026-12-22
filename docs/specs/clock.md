@@ -16,7 +16,7 @@ A writer reads the [[revision-clock]] through the `Clock` port of [bounded-clock
 
 ## Revisions
 
-A reading brackets actual time between an `earliest` and a `latest` nanosecond since the Unix epoch. A [[revision]] is a reading's `latest`, the same nanoseconds as a `Revision`.
+A [[revision]] is the `latest` of a bounded-clock reading, the same nanoseconds as a `Revision`.
 
 A write:
 

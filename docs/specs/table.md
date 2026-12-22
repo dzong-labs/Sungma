@@ -106,7 +106,7 @@ Every fact write and every namespace write is one unit of work whose first step 
 
 ## Writes
 
-A writer stamps its writes from its [[revision-clock]] and waits out commit-wait before it acknowledges, as [The clock](clock.md) specifies. A writer handles one write at a time, so its revisions follow the order its writes land in. A writer takes any clock. A development writer reads the head and counts revisions on from it, so a restarted writer doesn't reuse a revision already committed.
+A writer stamps its writes from its [[revision-clock]] and waits until actual time is past its revision before it acknowledges, as [The clock](clock.md) specifies. A writer handles one write at a time, so its revisions follow the order its writes land in. A writer takes any clock. A development writer reads the head and counts revisions on from it, so a restarted writer doesn't reuse a revision already committed.
 
 A write reads what it depends on consistently. A write that loses a race is tried again, a bounded number of times, and sees what beat it. When the writer's clock is at or below the head it read, it moves its clock past the head and tries again. When the head's condition refused the write, the writer reads the head and moves its clock past it before the next try, so each race it loses costs it one try.
 

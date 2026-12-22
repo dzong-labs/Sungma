@@ -32,7 +32,7 @@ Every write today is one unit of work, a single DynamoDB transaction. It stores 
 
 Reads happen at a revision no later than the head, so a write appears all at once when its transaction commits. [One timeline](../specs/one-timeline.md) builds on that.
 
-After the transaction, the writer waits out commit-wait before it acknowledges: it acknowledges only once every clock has passed the write's revision, as [The clock](../specs/clock.md) specifies. So any write that starts later takes a later revision.
+After the transaction, the writer waits until actual time is past the write's revision before it acknowledges, as [The clock](../specs/clock.md) specifies. So any write that starts later takes a later revision.
 
 A DynamoDB transaction holds at most 100 items and 4 MB. A fact takes up to three items, a pointer and two spans, so one write can carry only about 30 facts. Two kinds of request need more:
 
@@ -81,7 +81,7 @@ Each write has one status record, keyed by its write id. It holds:
 
 The writer sets the lease expiry from its own clock, and renews it while it works. Renewal is conditional: it succeeds only while the status is still open. A write that was aborted while it was slow can't renew itself back to life, and its commit is refused too.
 
-Another writer judges a lease by its own clock, and allows for clock uncertainty. It treats the lease as expired only once the earliest true time its clock allows is past the expiry.
+Another writer judges a lease by its own clock, and allows for clock uncertainty. It treats the lease as expired only once its clock's earliest time is past the expiry.
 
 ### What gets stamped
 
@@ -136,7 +136,7 @@ The checks keep today's guard. Without them, a fact could land under a relation 
 
 The write's items were stored before, so the commit stays this small however many facts the write carries.
 
-R comes from the revision-clock at commit time, and the writer waits out commit-wait before acknowledging. The revision is chosen at commit, not at the start. So if the head moves while a write is storing its items, nothing is lost: only the commit retries, with a new R. The items stay where they are. Before each try, the write is authorized again at the new head, as [Sungma's own authorization](../specs/sungma-authorization.md#authorizing-a-write) requires, and its namespace checks are made again. A fact retired by a write that committed in between can't carry it through.
+R comes from the revision-clock at commit time, and the writer waits until actual time is past R before it acknowledges. The revision is chosen at commit, not at the start. So if the head moves while a write is storing its items, nothing is lost: only the commit retries, with a new R. The items stay where they are. Before each try, the write is authorized again at the new head, as [Sungma's own authorization](../specs/sungma-authorization.md#authorizing-a-write) requires, and its namespace checks are made again. A fact retired by a write that committed in between can't carry it through.
 
 The item limit now applies only to the commit: the head, the status record, and about 98 namespaces judged. It no longer limits how many facts a write carries.
 
@@ -199,7 +199,7 @@ Alice adds facts x and y in one request, with idempotency key `q1`. Her first at
 4. Meanwhile other writes commit and move the head on.
 5. Alice retries again. Now write 1's lease has expired, by the retry's clock with its uncertainty allowed for. The retry sets status 1 to aborted, on condition it is still open. It opens the next attempt, `alice/q1/2`, written below as write 5, storing status 5 as open on condition no status 5 exists.
 6. Write 5 reads x's pointer and finds write 1's claim. Write 1 is aborted, so the pointer's committed state stands, and write 5 replaces the claim with its own. It appends x's and y's partitions to status 5, and stores x's span and y's span and pointer claim, all stamped with write id 5.
-7. It commits: it reads the head, takes the next revision R from the clock, and in one transaction moves the head to R, sets status 5 to committed at R, and checks the namespace latest item it judged x and y against. It waits out commit-wait and acknowledges.
+7. It commits: it reads the head, takes the next revision R from the clock, and in one transaction moves the head to R, sets status 5 to committed at R, and checks the namespace latest item it judged x and y against. It waits until actual time is past R and acknowledges.
 8. Readers at R or later see both facts, from R on. Readers before R see neither. No reader ever saw write 1's half.
 9. Later, the sweep undoes write 1. It deletes the span write 1 stored. It would clear write 1's claim on x's pointer, but that claim now holds write 5, so the condition fails and the sweep leaves the pointer alone. It rewrites write 5's items with R.
 

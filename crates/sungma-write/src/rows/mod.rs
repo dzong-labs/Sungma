@@ -175,7 +175,7 @@ where
         }
     }
 
-    /// Waits out the write's commit-wait, then gives its revision.
+    /// Waits until actual time is past the write's revision, then gives it.
     async fn settle(&self, reading: Reading) -> Result<Revision, ClockFault> {
         self.clock.wait(reading.latest).await?;
         Ok(revision(reading))
