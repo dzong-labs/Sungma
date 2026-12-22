@@ -16,7 +16,7 @@ A writer reads the [[revision-clock]] through the `Clock` port of [bounded-clock
 
 ## Revisions
 
-A [[revision]] is the `latest` of a bounded-clock reading, the same nanoseconds as a `Revision`.
+A write takes its [[revision]] from a bounded-clock reading: the reading's `latest`, in nanoseconds since the Unix epoch. `sungma::revision::Revision` holds those nanoseconds unchanged.
 
 A write:
 
