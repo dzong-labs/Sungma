@@ -81,7 +81,7 @@ Each write has one status record, keyed by its write id. It holds:
 
 The writer sets the lease expiry from its own clock, and renews it while it works. Renewal is conditional: it succeeds only while the status is still open. A write that was aborted while it was slow can't renew itself back to life, and its commit is refused too.
 
-Another writer judges a lease by its own clock, and allows for clock uncertainty. It treats the lease as expired only once the earliest true time its clock allows is past the expiry.
+Another writer judges a lease by its own clock, and allows for clock uncertainty. It treats the lease as expired only once its clock's earliest time is past the expiry.
 
 ### What gets stamped
 
