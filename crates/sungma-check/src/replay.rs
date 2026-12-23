@@ -14,7 +14,7 @@ use crate::{
 pub enum Replay {
     /// The same outcome, on the same grounds.
     Matches,
-    /// The same verdict, allowed on other grounds. A store error at
+    /// The same verdict, a member on other grounds. A store error at
     /// decision time can move the grounds: the walk read past the failed
     /// read and cited another path.
     Regrounded { now: Decision },
@@ -41,7 +41,7 @@ pub async fn replay<T: NamespaceReader + Sync, F: FactReader + Sync>(
         }
     } else if now == *decision {
         Replay::Matches
-    } else if now.outcome.is_allowed() == decision.outcome.is_allowed() {
+    } else if now.outcome.is_member() == decision.outcome.is_member() {
         Replay::Regrounded { now }
     } else {
         Replay::Differs { now }

@@ -3,7 +3,7 @@
 //!
 //! A closure is never built. [`Closure::decide`] judges one membership,
 //! answering at each rewrite node and stopping as soon as the answer is
-//! known, and cites the facts that establish an allowed membership.
+//! known, and cites the facts that establish a membership.
 //! [`Closure::contains`] walks the same way without collecting the facts.
 //! [`Closure::expand`] materializes one level of the rewrite tree, leaving
 //! referenced subjectsets as leaves. Check and Expand each have a module

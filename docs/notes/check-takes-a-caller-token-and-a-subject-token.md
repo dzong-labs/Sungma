@@ -54,4 +54,4 @@ Forwarding can come first and exchange later without changing the check request,
 ## Open
 
 - Which clients may act for users, beyond the `reader` guards in [[sungma-authorization]], which already decide which callers may check which relations.
-- Whether a check against an unknown namespace or relation answers `Unknown`, which shows a prober the names that exist, or `Denied`.
+- Whether a check against an unknown namespace or relation answers `Unknown`, which shows a prober the names that exist, or `NotMember`.

@@ -64,7 +64,7 @@ pub struct RequestContext {
 pub enum Verdict {
     Decided(Decision),
     /// A namespace or relation name in the request was never interned, so no
-    /// fact mentions it and the request is denied without evaluation.
+    /// fact mentions it and the verdict is unknown without evaluation.
     Unknown,
     /// The request could not be decided.
     Failed(Failure),

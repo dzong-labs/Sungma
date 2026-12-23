@@ -4,7 +4,7 @@
 
 Sungma: spirits bound by oath to protect the sacred teachings of the Dharma.
 
-Sungma is a Zanzibar-style relationship-based access control (ReBAC) service. It answers one question: is subject S in the subjectset `namespace:resource#relation` at revision R? It answers with the facts that prove a yes, and can replay any recorded decision at its revision.
+Sungma is a Zanzibar-style relationship-based access control (ReBAC) service. It answers one question: is subject S in the subjectset `namespace:resource#relation` at revision R? It answers with the facts that prove a membership, and can replay any recorded decision at its revision.
 
 ## Why revisions
 
@@ -48,7 +48,7 @@ cargo run -p sungma-write --features server -- $F/docs.facts.json \
 cargo run -p sungma-check --features server &
 
 curl -d '{"set": "file:design.md#viewer", "identity": "alice"}'   -H 'content-type: application/json' localhost:8080/check
-# {"request_id":"sungma-1","verdict":"allowed","zookie":{"revision":16}}
+# {"request_id":"sungma-1","verdict":"member","zookie":{"revision":16}}
 ```
 
 The subject is an `identity` or a `subjectset`; an optional

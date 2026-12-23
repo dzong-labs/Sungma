@@ -14,7 +14,7 @@ The wireframes are on the Author canvas in Claude Design: https://claude.ai/arti
 Most visits are by people who manage users, for one of four jobs:
 
 1. **Access:** grant or revoke it, by adding or retiring relationships. Taking someone out of everything at once, when they leave, stages a retire for each of their facts into one batch, so one write removes them everywhere at one revision.
-2. **Answer why:** troubleshoot, diagnose, explain or verify a yes or a no, with the facts behind it. For an auditor, prove a past decision: replay it and show its grounds.
+2. **Answer why:** troubleshoot, diagnose, explain or verify a member or not-member answer, with the facts behind it. For an auditor, prove a past decision: replay it and show its grounds.
 3. **View access:** someone's access, your own first, and everyone who can reach one thing. Someone's access is a read by subject, which Sungma can't do yet; the wireframes show it anyway.
 4. **Audit:** what is changing, as a ledger of writes, and what someone could see at a past time, such as yesterday or last week, read at that time's revision.
 
@@ -27,7 +27,7 @@ Each job has a piece of information on Home:
 - **You:** your name, title and subject id, with links to your own access and your profile.
 - **Access:** a short list of starting points, such as adding a relationship or removing someone from everything.
 - **Answer why:** your recent checks, each with its answer, to reopen while working a ticket.
-- **Security alerts:** first in the middle column. Heuristics over writes and checks that flag possible attacks: a writer granting itself a relationship, an unusually large grant to a sensitive group or at an unusual hour, and one client checking a great many resources for one subject, most answered no, which looks like someone mapping an account's reach. A namespace version that widens access a lot belongs here too. Password changes and sign-in attacks are the identity provider's to detect; Author could show its alerts through a port later. Shinje, the sister project, a risk-adaptive access control system that weighs each request before judging it, is the natural source of these alerts once the two are integrated.
+- **Security alerts:** first in the middle column. Heuristics over writes and checks that flag possible attacks: a writer granting itself a relationship, an unusually large grant to a sensitive group or at an unusual hour, and one client checking a great many resources for one subject, most answered not a member, which looks like someone mapping an account's reach. A namespace version that widens access a lot belongs here too. Password changes and sign-in attacks are the identity provider's to detect; Author could show its alerts through a port later. Shinje, the sister project, a risk-adaptive access control system that weighs each request before judging it, is the natural source of these alerts once the two are integrated.
 - **System status:** below the security alerts, at the same width: one line for the services, a service falling behind the head, facts orphaned by a namespace version that dropped their relation, and scheduled maintenance.
 - **Audit:** the change feed, the ledger of recent writes.
 - **View access:** saved views, searches saved as results that stay as they were until refreshed.

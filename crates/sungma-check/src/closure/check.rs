@@ -150,8 +150,8 @@ impl<'a, T: NamespaceReader + Sync, F: FactReader + Sync> Closure<'a, T, F> {
     /// Judges whether `subject` is in the closure.
     pub async fn decide(&self, subject: Subject) -> Result<Decision, ClosureError> {
         let outcome = match self.judge(&subject).await? {
-            Some(grounds) => Outcome::Allowed { grounds },
-            None => Outcome::Denied,
+            Some(grounds) => Outcome::Member { grounds },
+            None => Outcome::NotMember,
         };
         Ok(Decision {
             subjectset: self.subjectset.clone(),
