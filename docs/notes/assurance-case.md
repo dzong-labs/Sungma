@@ -14,7 +14,7 @@ Sungma's assurance case sets out what Sungma guarantees, the threats it guards a
 
 ## Security requirements
 
-1. A check answers `allowed` only when the facts and namespaces at its revision put the subject in the subjectset, and the answer carries the facts that prove it.
+1. A check answers `member` only when the facts and namespaces at its revision put the subject in the subjectset, and the answer carries the facts that prove it.
 2. A check is answered at a revision at least as fresh as the one the client asks for, and a decision can be replayed at the revision it recorded.
 3. A write commits whole or not at all, at one revision, and a namespace or fact document that fails validation is never stored.
 4. Malformed or oversized input is refused, never a crash, and no request can make a service work without bound.
@@ -43,7 +43,7 @@ The design applies Saltzer and Schroeder's principles, and the requirements foll
 
 | Weakness | Countermeasure | Evidence |
 | --- | --- | --- |
-| Incorrect authorization (CWE-863) | One evaluator, at a revision, with the grounds for each `allowed` | Closure and decision tests, and the Kleene-logic property: `crates/sungma-check/tests/closure.rs`, `decision.rs` |
+| Incorrect authorization (CWE-863) | One evaluator, at a revision, with the grounds for each `member` | Closure and decision tests, and the Kleene-logic property: `crates/sungma-check/tests/closure.rs`, `decision.rs` |
 | Uncontrolled resource consumption (CWE-400, CWE-674) | Limits on body size, names, documents, expression length, rewrite nesting, subjectsets per check and rows per write; an explicit stack, not recursion, for cycle search | Limit tests in `crates/sungma/tests/namespace.rs`, `crates/sungma-lang/tests/namespace.rs` and `crates/sungma-write/tests/facts.rs` |
 | Crashes on malformed input (CWE-20, CWE-248) | Production code denies `unwrap`, `expect`, `panic!` and indexing by lint, each exception marked with its reason | Three fuzz targets with AddressSanitizer, debug assertions and overflow checks: `fuzz/`; "never panics" properties for every document parser |
 | Memory corruption (CWE-787, CWE-416) | Safe Rust: the workspace forbids `unsafe` | The workspace lints, and a CI check that every crate inherits them |

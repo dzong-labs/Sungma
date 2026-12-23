@@ -45,8 +45,8 @@ For example:
 
 1. Write A removes Bob from a folder. It is stamped revision 5, and its store write stalls on a slow socket.
 2. Write B adds a document to the folder. It is stamped revision 7, is stored, and is acknowledged once its wait resolves.
-3. A check at 7 runs before A is stored. Bob was removed before the document was added, but the check lets him see it.
-4. A is stored. A second check at 7 denies Bob.
+3. A check at 7 runs before A is stored. Bob was removed before the document was added, but the check reports him a member.
+4. A is stored. A second check at 7 reports Bob not a member.
 
 Sungma accepts this race. Reads at a revision are eventually consistent for writes that overlap: once every write stamped at or before R is stored, every read at R gives the same answer. For writes in sequence, the new enemy problem stays solved, since the first write is stored before it is acknowledged. For writes that overlap, a check inside the race window can miss an earlier-stamped write, and a replay of a decision made then can report `Differs` or `Regrounded`.
 

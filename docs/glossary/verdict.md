@@ -9,5 +9,5 @@ An answer to whether a subject is in a closure.
 
 ## Examples
 
-- allowed
-- denied
+- member
+- not member

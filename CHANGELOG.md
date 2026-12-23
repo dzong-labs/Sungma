@@ -8,7 +8,7 @@ The first release, not yet tagged. A proof of concept.
 
 ### Added
 
-- Check: whether a subject is in the subjectset `namespace:resource#relation` at a revision, answered with the facts that prove a yes, and decisions recorded with their grounds so they can be replayed.
+- Check: whether a subject is in the subjectset `namespace:resource#relation` at a revision, answered with the facts that prove a membership, and decisions recorded with their grounds so they can be replayed.
 - Read: facts by subjectset at one snapshot, and namespaces.
 - Write: atomic writes of facts and namespaces, each stamped with one revision.
 - Namespace documents: relations, their rewrites and their constraints, with a parser and a printer. Versioned namespaces.

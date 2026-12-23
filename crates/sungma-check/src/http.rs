@@ -13,7 +13,7 @@
 //! revision it was decided at:
 //!
 //! ```json
-//! { "request_id": "sungma-1", "verdict": "allowed", "zookie": { "revision": 12 } }
+//! { "request_id": "sungma-1", "verdict": "member", "zookie": { "revision": 12 } }
 //! ```
 //!
 //! The `x-request-id` and `x-caller` headers fill the audit record's
@@ -125,10 +125,10 @@ where
     let service = CheckService::new(&state.names, &state.reader, &state.reader, &state.audit);
     let (verdict, zookie) = match service.check(context, request).await {
         Ok(Verdict::Decided(decision)) => {
-            let verdict = if decision.outcome.is_allowed() {
-                "allowed"
+            let verdict = if decision.outcome.is_member() {
+                "member"
             } else {
-                "denied"
+                "not_member"
             };
             (verdict, Some(decision.revision.into()))
         }

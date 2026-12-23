@@ -85,7 +85,7 @@ fn head() -> u64 {
 }
 
 #[tokio::test]
-async fn allowed_returns_the_zookie_it_was_decided_at() -> TestResult {
+async fn member_returns_the_zookie_it_was_decided_at() -> TestResult {
     let state = state().await?;
     let head = head();
     let (status, reply) = check(
@@ -96,20 +96,20 @@ async fn allowed_returns_the_zookie_it_was_decided_at() -> TestResult {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         reply,
-        json!({ "request_id": "sungma-1", "verdict": "allowed", "zookie": { "revision": head } })
+        json!({ "request_id": "sungma-1", "verdict": "member", "zookie": { "revision": head } })
     );
     Ok(())
 }
 
 #[tokio::test]
-async fn denied_and_unknown() -> TestResult {
+async fn not_member_and_unknown() -> TestResult {
     let state = state().await?;
     let (_, reply) = check(
         &state,
         json!({ "set": "file:design.md#viewer", "identity": "bob" }),
     )
     .await?;
-    assert_eq!(field(&reply, "/verdict"), "denied");
+    assert_eq!(field(&reply, "/verdict"), "not_member");
     assert!(field(&reply, "/zookie").is_object());
 
     let (status, reply) = check(
@@ -133,7 +133,7 @@ async fn a_subjectset_can_be_the_subject() -> TestResult {
         json!({ "set": "folder:root#viewer", "subjectset": "group:eng#member" }),
     )
     .await?;
-    assert_eq!(field(&reply, "/verdict"), "allowed");
+    assert_eq!(field(&reply, "/verdict"), "member");
     Ok(())
 }
 

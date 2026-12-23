@@ -12,7 +12,7 @@ Sungma is a Zanzibar-style authorization service. It answers one question: is su
 
 Sungma is a set of Rust services over one table. [c4-containers.excalidraw](c4/c4-containers.excalidraw) draws them.
 
-- **Check**: is this subject in this subjectset at a revision? It answers with the facts that prove a yes, and records the decision.
+- **Check**: is this subject in this subjectset at a revision? It answers with the facts that prove a membership, and records the decision.
 - **Read**: facts by key, resource or subjectset, at one snapshot.
 - **Write**: atomic writes of facts and namespaces, each stamped with one revision.
 - **Expand**: the subject tree of a subjectset at a revision.

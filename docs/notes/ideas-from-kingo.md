@@ -123,7 +123,7 @@ If the engine decides isolation, a namespace bug is a cross-tenant breach. Scope
 
 ### 13. An actor catalog with explicit attack paths
 
-Wrong denies get reported and wrong allows don't, so overgrant must be caught by the audit record or by examples.
+A wrong not-member gets reported and a wrong member doesn't, so overgrant must be caught by the audit record or by examples.
 
 - **Sungma: missing.**
 - Source: `docs/notes/actor-catalog.md`.

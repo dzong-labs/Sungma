@@ -10,4 +10,4 @@ A set of facts establishing a subject's membership in a closure.
 
 ## Rationale
 
-Only an allowed decision has grounds. Under an exclusion, grounds establish membership in the base and say nothing about the excluded side.
+Only a member verdict has grounds. Under an exclusion, grounds establish membership in the base and say nothing about the excluded side.

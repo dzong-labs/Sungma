@@ -49,8 +49,8 @@ async fn decide(world: &World, set: &str, who: &str, revision: Revision) -> Test
 
 fn grounds(decision: &Decision) -> TestResult<&[Fact]> {
     match &decision.outcome {
-        Outcome::Allowed { grounds } => Ok(grounds),
-        Outcome::Denied => Err("expected an allowed decision".into()),
+        Outcome::Member { grounds } => Ok(grounds),
+        Outcome::NotMember => Err("expected a member verdict".into()),
     }
 }
 
@@ -133,11 +133,11 @@ async fn intersection_cites_every_operand() -> TestResult {
 }
 
 #[tokio::test]
-async fn denied_cites_nothing() -> TestResult {
+async fn not_member_cites_nothing() -> TestResult {
     let world = world().await?;
     let revision = head(&world).await?;
     let decision = decide(&world, "file:design.md#viewer", "bob", revision).await?;
-    assert_eq!(decision.outcome, Outcome::Denied);
+    assert_eq!(decision.outcome, Outcome::NotMember);
     assert_eq!(decision.revision, revision);
     Ok(())
 }
@@ -165,7 +165,7 @@ async fn replay_at_the_recorded_revision_ignores_later_writes() -> TestResult {
         head(&world).await?,
     )
     .await?;
-    assert_eq!(now.outcome, Outcome::Denied);
+    assert_eq!(now.outcome, Outcome::NotMember);
     Ok(())
 }
 
@@ -190,7 +190,7 @@ async fn replay_reads_the_namespace_versions_of_its_revision() -> TestResult {
         head(&world).await?,
     )
     .await?;
-    assert_eq!(now.outcome, Outcome::Denied);
+    assert_eq!(now.outcome, Outcome::NotMember);
     let replayed = replay(&decision, world.store(), world.store()).await;
     assert_eq!(replayed?, Replay::Matches);
     Ok(())
@@ -222,7 +222,7 @@ async fn replay_from_before_a_retirement_still_sees_its_facts() -> TestResult {
         head(&world).await?,
     )
     .await?;
-    assert_eq!(now.outcome, Outcome::Denied);
+    assert_eq!(now.outcome, Outcome::NotMember);
     let replayed = replay(&decision, world.store(), world.store()).await;
     assert_eq!(replayed?, Replay::Matches);
     Ok(())
@@ -240,7 +240,7 @@ async fn replay_reports_the_same_verdict_on_other_grounds() -> TestResult {
     .await?;
     // As if a failed read had sent the walk down another path.
     let mut decision = healthy.clone();
-    decision.outcome = Outcome::Allowed {
+    decision.outcome = Outcome::Member {
         grounds: NonEmpty::new(grounds(&healthy)?.get(1..).ok_or("no grounds")?.to_vec())
             .ok_or("one ground")?,
     };
@@ -298,12 +298,12 @@ async fn check_records_each_verdict_with_its_context() -> TestResult {
     let names = world.names();
     let service = CheckService::new(names, world.store(), world.store(), &audit);
 
-    let allowed = request("file:design.md", "viewer", person("alice")?)?;
-    let verdict = service.check(context("r1"), allowed.clone()).await?;
+    let viewer_request = request("file:design.md", "viewer", person("alice")?)?;
+    let verdict = service.check(context("r1"), viewer_request.clone()).await?;
     let Verdict::Decided(decision) = &verdict else {
         return Err(format!("expected a decision, got {verdict:?}").into());
     };
-    assert!(decision.outcome.is_allowed());
+    assert!(decision.outcome.is_member());
     assert_eq!(decision.revision, head(&world).await?);
 
     let records = audit.records();
@@ -311,7 +311,7 @@ async fn check_records_each_verdict_with_its_context() -> TestResult {
         return Err(format!("expected one record, got {records:?}").into());
     };
     assert_eq!(record.context, context("r1"));
-    assert_eq!(record.request, allowed);
+    assert_eq!(record.request, viewer_request);
     assert_eq!(record.verdict, verdict);
     Ok(())
 }
@@ -333,12 +333,12 @@ async fn check_records_unknown_names_and_failures() -> TestResult {
     let verdict = service.check(context("r1"), undeclared).await?;
     assert_eq!(verdict, Verdict::Unknown);
 
-    // An identity or resource no fact names is judged, and denied.
+    // An identity or resource no fact names is judged, and not a member.
     for (resource, who) in [("file:design.md", "mallory"), ("file:nowhere.md", "alice")] {
         let request = request(resource, "viewer", person(who)?)?;
         let verdict = service.check(context("r1"), request).await?;
         assert!(
-            matches!(&verdict, Verdict::Decided(decision) if !decision.outcome.is_allowed()),
+            matches!(&verdict, Verdict::Decided(decision) if !decision.outcome.is_member()),
             "{verdict:?}"
         );
     }
@@ -367,7 +367,7 @@ async fn check_accepts_a_zookie_at_the_latest_revision() -> TestResult {
     let mut current = request("file:design.md", "viewer", person("alice")?)?;
     current.zookie = Some(head(&world).await?);
     let verdict = service.check(context("r1"), current).await?;
-    assert!(matches!(verdict, Verdict::Decided(d) if d.outcome.is_allowed()));
+    assert!(matches!(verdict, Verdict::Decided(d) if d.outcome.is_member()));
     Ok(())
 }
 
@@ -382,6 +382,6 @@ async fn check_accepts_a_subjectset_as_the_subject() -> TestResult {
     let verdict = service
         .check(context("r1"), request("folder:root", "viewer", eng)?)
         .await?;
-    assert!(matches!(verdict, Verdict::Decided(d) if d.outcome.is_allowed()));
+    assert!(matches!(verdict, Verdict::Decided(d) if d.outcome.is_member()));
     Ok(())
 }

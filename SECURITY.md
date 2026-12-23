@@ -10,7 +10,7 @@ Don't open a public issue, pull request or discussion for a vulnerability.
 
 A useful report says:
 
-- what an attacker can do, such as get an `allowed` verdict that the facts and namespaces don't support, read facts outside a request, change facts or namespaces through a request that should be refused, or crash a service;
+- what an attacker can do, such as get a `member` verdict that the facts and namespaces don't support, read facts outside a request, change facts or namespaces through a request that should be refused, or crash a service;
 - the version or commit, and the namespace and fact documents that show the flaw;
 - the steps or a test that reproduces it.
 

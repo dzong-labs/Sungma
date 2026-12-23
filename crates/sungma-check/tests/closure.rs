@@ -65,7 +65,7 @@ async fn agree<T: NamespaceReader + Sync, F: FactReader + Sync>(
     let fast = closure.contains(&subject).await;
     let decided = closure.decide(subject).await;
     match (&fast, &decided) {
-        (Ok(fast), Ok(decided)) => assert_eq!(*fast, decided.outcome.is_allowed()),
+        (Ok(fast), Ok(decided)) => assert_eq!(*fast, decided.outcome.is_member()),
         (Err(_), Err(_)) => {}
         _ => return Err(format!("contains {fast:?} and decide {decided:?} disagree").into()),
     }
@@ -132,7 +132,7 @@ async fn auditor_must_also_be_viewer() -> TestResult {
 }
 
 #[tokio::test]
-async fn unknown_names_are_denied() -> TestResult {
+async fn unknown_names_are_not_members() -> TestResult {
     let world = world().await?;
     assert!(!check(&world, "file:design.md#viewer", "mallory").await?);
     assert!(!check(&world, "file:nowhere.md#viewer", "alice").await?);
@@ -162,14 +162,14 @@ async fn ringed_world() -> TestResult<World> {
 }
 
 #[tokio::test]
-async fn a_cycle_of_parents_denies_a_non_member() -> TestResult {
+async fn a_cycle_of_parents_adds_no_member() -> TestResult {
     let world = world().await?;
     assert!(!check(&world, "folder:loop_a#viewer", "alice").await?);
     Ok(())
 }
 
 #[tokio::test]
-async fn a_cycle_of_subjectsets_denies_a_non_member() -> TestResult {
+async fn a_cycle_of_subjectsets_adds_no_member() -> TestResult {
     let world = ringed_world().await?;
     assert!(!check(&world, "group:ring_a#member", "alice").await?);
     assert!(!check(&world, "group:cyc_a#member", "bob").await?);

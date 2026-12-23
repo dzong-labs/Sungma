@@ -15,7 +15,7 @@ What Sungma has built and what comes next. The open items are the plan for the n
 11. Watch service: a changelog stream with heartbeat revision tokens.
 12. Namespace documents: the JSON form of a namespace, with its rewrite grammar, parser and printer (done).
 13. Constraints: each relation declares the kinds of subject its facts may bind, and namespace writes and fact writes check against them.
-14. Conditions: a relation may declare a condition, an expression over named parameters, and a fact may carry it with some parameters filled in. A check supplies the rest as context, and answers allowed, denied, or conditional when context is missing. Uses include time windows such as building access from 7am to 8pm, elevation by requiring a recent `auth_time` for privileged relations, and facts that expire at a set time.
+14. Conditions: a relation may declare a condition, an expression over named parameters, and a fact may carry it with some parameters filled in. A check supplies the rest as context, and answers member, not member, or conditional when context is missing. Uses include time windows such as building access from 7am to 8pm, elevation by requiring a recent `auth_time` for privileged relations, and facts that expire at a set time.
 15. Versioned namespaces (done) and a namespace write service.
 16. Restoring namespaces, relations and facts: bring back a retired namespace, or a relation a version dropped, with its old epochs, so its facts count again without restoring the database. Bring back facts retired by mistake, such as a bulk retire, by writing again the facts that counted at an earlier revision. See [A retired namespace can be restored](notes/a-retired-namespace-can-be-restored.md).
 17. HTTP and gRPC transports for each service.

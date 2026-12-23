@@ -20,14 +20,14 @@ pub enum Outcome {
     /// `grounds` are the stored facts that establish the membership, in
     /// evaluation order. Rewrite steps that read no fact leave no ground,
     /// but every membership rests on at least one fact.
-    Allowed { grounds: NonEmpty<Fact> },
+    Member { grounds: NonEmpty<Fact> },
     /// No derivation exists, so there is nothing to cite.
-    Denied,
+    NotMember,
 }
 
 impl Outcome {
-    pub fn is_allowed(&self) -> bool {
-        matches!(self, Outcome::Allowed { .. })
+    pub fn is_member(&self) -> bool {
+        matches!(self, Outcome::Member { .. })
     }
 }
 
