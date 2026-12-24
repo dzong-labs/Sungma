@@ -201,7 +201,7 @@ The fact endpoint writes and reads facts under customers' relations. It has one 
 | Read the facts of a resource `N:r` | `.Check("reader", "sungma.relation:{N}/{R}")` for each relation `R` | Reads the facts of one resource, holding only the relations whose guard the caller passes. |
 | Check whether a subject is in `N:r#R` | `.Check("reader", "sungma.relation:{N}/{R}")` | Answers one check. |
 | [[expand]] `N:r#R` | `.Check("reader", "sungma.relation:{N}/{R}")`; see [open question 9](#open) | Shows the subjects in a subjectset's closure. |
-| Watch the changelog stream | open; see [open question 10](#open) | Streams changes. |
+| Watch changes and checks | open; see [open question 10](#open) | Streams changes to facts and namespaces, and the checks Sungma decides. |
 
 A batch is refused whole if any fact in it fails its guard.
 
@@ -422,8 +422,8 @@ Some rules need the request's context, which the model doesn't hold. Privileged 
     - It's an escalation only because Sungma guards reads per relation. Systems that give a caller the whole store, as OpenFGA and SpiceDB do, have no such boundary to cross, and leave keeping teams apart to separate stores or to applications.
     - The fix: Expand, and any later listing of subjects, runs the reader guard of each subjectset it enters, and shows a branch the caller can't read as hidden rather than listing its people. Pointing stays free, and fact writers keep Expand.
     - It must be decided before Expand ships. Adding it later changes what Expand returns.
-10. Which guard Watch runs. The changelog stream carries facts under many relations, and namespace versions across the catalog, so no guard on one resource covers it. Filtering each change by its relation's reader guard at its revision stays in the model, but it isn't one fixed guard, and it leaves open whether a caller learns that a change it can't read happened. A deployment relation, such as a `watcher` on `sungma.root`, would be one fixed guard, but its holders would read every fact.
-    - A proposed answer: a caller watches one thing at a time, and each has its own guard.
+10. Which guard Watch runs. Watch streams changes to facts and namespaces, and the checks Sungma decides. The changes carry facts under many relations, and namespace versions across the catalog, so no guard on one resource covers it. Filtering each change by its relation's reader guard at its revision stays in the model, but it isn't one fixed guard, and it leaves open whether a caller learns that a change it can't read happened. A deployment relation, such as a `watcher` on `sungma.root`, would be one fixed guard, but its holders would read every fact.
+    - A proposed answer for changes: a caller watches one thing at a time, and each has its own guard.
 
       | Watching | What it streams | Guard |
       |---|---|---|
@@ -433,5 +433,8 @@ Some rules need the request's context, which the model doesn't hold. Privileged 
       | identity `U` | every fact whose subject is `U`, so each change to what `U` holds | the caller's own `sub` is `U`, or `.Check("access_reader", "sungma.root:sungma")` to watch someone else |
 
       Watching an identity follows the index of identity facts by subject that deprovisioning uses. An identity isn't a resource, so watching yourself needs no relation: the guard compares the caller's `sub` with `U`.
+    - Checks need their own answer. A check shows who asked about whom, and its grounds can cite facts in other namespaces. Reading stored decisions needs `auditor`, on the root or on the namespace, so the guards proposed for changes would let `fact_reader` on a namespace, or a caller watching their own identity, see checks that need `auditor` to read once stored.
+    - Each event has an audience, and only its audience can read it. One deployment serves a whole enterprise, and one part of it doesn't see another's events: at a trading firm, the team that runs email doesn't see events about the trading team's resources. Watch signs each event and encrypts it for its audience, so the rule holds even when the broker delivers an event to the wrong listener.
+    - Open: what defines an audience. The namespace is the candidate, since `auditor` is already granted on one. Also open: who reads an event that spans audiences, such as a check on one namespace whose grounds cite facts in another, and what stays unencrypted for routing.
 11. How Author learns which actions the caller may take. The Check endpoint can't ask about Sungma's own relations, so Author can't check whether the caller owns a group or a namespace before it offers to change one.
 12. Whether a caller who can write facts can also look people and groups up, through `directory_reader`, since they can't pick who to name otherwise, or whether `directory_reader` is given separately.

@@ -52,7 +52,7 @@ Sungma implements a SCIM v2 endpoint, and Rauthy pushes user and group changes t
 
 Rauthy's event stream doesn't carry group or role changes. Its events cover security and operations: invalid logins, brute force, new users, email changes, password resets, JWKS rotation and health. Sungma may subscribe for side signals, such as ending sessions after `UserPasswordReset`. The stream is SSE without a documented resume cursor, so a consumer reconnects and fills gaps from `/auth/v1/events`.
 
-Watch is separate. It streams Sungma's own fact changelog, ordered by its timeline, and never depends on Rauthy's delivery.
+Watch is separate. It streams Sungma's own changes to facts and namespaces, ordered by its timeline, and the checks Sungma decides. It never depends on Rauthy's delivery.
 
 In development, Rauthy runs in a container, so the SCIM base URL has to name the host as the container sees it, such as `host.containers.internal`. `localhost` would point back at Rauthy's own container.
 
