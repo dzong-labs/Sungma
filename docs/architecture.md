@@ -16,7 +16,7 @@ Sungma is a set of Rust services over one table. [c4-containers.excalidraw](c4/c
 - **Read**: facts by key, resource or subjectset, at one snapshot.
 - **Write**: atomic writes of facts and namespaces, each stamped with one revision.
 - **Expand**: the subject tree of a subjectset at a revision.
-- **Watch**: change events from the changelog and decision events from Check, with heartbeat zookies. Watch signs each event and encrypts it for the audience allowed to read it. The pub-sub broker that carries them isn't chosen.
+- **Watch**: change events from the changelog and decision events from Check, with heartbeat zookies. Watch signs each event and encrypts it for its audience, the event's namespace. The pub-sub broker that carries them isn't chosen.
 - **Audit**: listens for Watch events; the audit log, replay and a UI.
 - **Table**: facts, namespace versions and names, by key.
 
