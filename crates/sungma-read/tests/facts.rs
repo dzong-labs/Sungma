@@ -224,3 +224,54 @@ async fn a_body_that_is_not_well_formed_is_refused() -> TestResult {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn a_read_leaves_out_facts_pointing_at_a_retired_relation() -> TestResult {
+    for (store, app) in stores().await? {
+        declare(&app).await?;
+        let group = |relations: Value| json!({ "group": relations });
+        let taking = json!({ "constraints": ["identity"] });
+        let viewer = |subject: Value| {
+            json!({ "namespace": "file", "resource": "readme", "relation": "viewer",
+                    "subject": subject })
+        };
+        let eng = viewer(json!({ "namespace": "group", "resource": "eng", "relation": "member" }));
+        let ops = viewer(json!({ "namespace": "group", "resource": "ops", "relation": "member" }));
+        let alice = viewer(json!({ "identity": "alice" }));
+        let (status, written) = write(&app, json!({ "add": [eng, ops, alice] })).await?;
+        assert_eq!(status, StatusCode::OK, "{store}: {written}");
+        let set = json!({ "namespace": "file", "resource": "readme", "relation": "viewer" });
+        let point = with(
+            set.clone(),
+            "subject",
+            json!({ "namespace": "group", "resource": "eng", "relation": "member" }),
+        )?;
+
+        let mut based_on = post(&app, "/namespaces/read", json!({ "namespace": "group" }))
+            .await?
+            .1;
+        based_on = field(&based_on, "version")?.clone();
+        for relations in [
+            json!({ "owner": taking }),
+            json!({ "owner": taking, "member": taking }),
+        ] {
+            let (status, reply) = post(
+                &app,
+                "/namespaces/write",
+                json!({ "new_version": group(relations), "based_on": based_on }),
+            )
+            .await?;
+            assert_eq!(status, StatusCode::OK, "{store}: {reply}");
+            based_on = field(&reply, "zookie")?.clone();
+            let (_, reply) = read(&app, set.clone()).await?;
+            assert_eq!(*field(&reply, "facts")?, json!([alice]), "{store}");
+            let (_, reply) = read(&app, point.clone()).await?;
+            assert_eq!(*field(&reply, "facts")?, json!([]), "{store}");
+        }
+
+        write(&app, json!({ "add": [eng] })).await?;
+        let (_, reply) = read(&app, set).await?;
+        assert_eq!(*field(&reply, "facts")?, json!([alice, eng]), "{store}");
+    }
+    Ok(())
+}

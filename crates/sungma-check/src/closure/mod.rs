@@ -11,9 +11,9 @@
 //!
 //! Namespaces are read at the same revision as facts. A subjectset whose
 //! namespace or relation isn't declared then has no rewrite, and its
-//! closure is empty. A fact counts only when its namespace's version
-//! declares its relation and the fact was written at or after the
-//! relation's epoch; see `docs/specs/one-timeline.md`.
+//! closure is empty. A fact counts only when every relation it refers to
+//! is declared then, with an epoch at or before the fact was written; see
+//! [`version::counts`] and `docs/specs/one-timeline.md`.
 //!
 //! Cycles end without an error. A membership check that reaches a
 //! subjectset it is already evaluating finds nothing on that branch, and
@@ -37,15 +37,15 @@
 mod check;
 mod expand;
 
-use std::{future::Future, pin::Pin, sync::Arc};
+use std::{collections::HashMap, future::Future, pin::Pin, sync::Arc};
 
 use sungma::{
     graph::{Subject, Subjectset},
-    id::RelationId,
+    id::{NamespaceId, RelationId},
     revision::Revision,
     rewrite::Rewrite,
     store::StoreError,
-    version::Version,
+    version::{self, Version},
 };
 use thiserror::Error;
 
@@ -69,16 +69,11 @@ pub enum ClosureError {
 /// steps return their futures boxed.
 pub(super) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// The items of facts stored under `relation` that count under `version`.
-pub(super) fn counted<'a, T: 'a>(
-    stored: Vec<(T, Revision)>,
-    version: &'a Version,
-    relation: RelationId,
-) -> impl Iterator<Item = T> + 'a {
-    stored
-        .into_iter()
-        .filter(move |(_, written)| version.counts(relation, *written))
-        .map(|(item, _)| item)
+/// The namespace versions at the revision already read while judging facts.
+pub(super) type Versions = HashMap<NamespaceId, Option<Arc<Version>>>;
+
+pub(super) fn holding(set: &Subjectset, version: &Arc<Version>) -> Versions {
+    Versions::from([(set.resource.namespace, Some(Arc::clone(version)))])
 }
 
 /// `version` with the rewrite it gives `set`'s relation, `None` when it
@@ -127,29 +122,84 @@ impl<'a, T: NamespaceReader + Sync, F: FactReader + Sync> Closure<'a, T, F> {
         Ok(version.and_then(|version| ruled(version, set)))
     }
 
+    /// [`version::counts`] at the revision, reading into `versions` each
+    /// namespace it asks for and doesn't hold.
+    ///
+    /// Boxed to keep its state out of the recursive steps' stack frames,
+    /// which [`MAX_DEPTH`] of must fit a thread's stack.
+    pub(super) fn counts<'b>(
+        &'b self,
+        set: &'b Subjectset,
+        subject: &'b Subject,
+        written: Revision,
+        versions: &'b mut Versions,
+    ) -> BoxFuture<'b, Result<bool, StoreError>> {
+        Box::pin(async move {
+            loop {
+                let judged = version::counts(set, subject, written, |namespace| {
+                    let version = versions.get(&namespace).ok_or(namespace)?;
+                    Ok(version.as_deref().map(Version::epochs))
+                });
+                match judged {
+                    Ok(counts) => return Ok(counts),
+                    Err(namespace) => {
+                        let version = self.namespaces.version(namespace, self.revision).await?;
+                        versions.insert(namespace, version);
+                    }
+                }
+            }
+        })
+    }
+
+    /// Each of `stored`, the facts under `set`, that counts, or the error
+    /// that left it unjudged. Reads into `versions` as [`Closure::counts`]
+    /// does.
+    pub(super) async fn counted(
+        &self,
+        set: &Subjectset,
+        stored: Vec<(Subject, Revision)>,
+        versions: &mut Versions,
+    ) -> Vec<Result<Subject, StoreError>> {
+        let mut counted = Vec::new();
+        for (subject, written) in stored {
+            match self.counts(set, &subject, written, versions).await {
+                Ok(true) => counted.push(Ok(subject)),
+                Ok(false) => {}
+                Err(error) => counted.push(Err(error)),
+            }
+        }
+        counted
+    }
+
     /// Each subject stored under `factset` that counts and names a resource,
-    /// paired with that resource's `computed` subjectset. A resource member names its
-    /// resource and a subjectset names the resource it belongs to, as in
-    /// Zanzibar; identities name no resource and are skipped.
+    /// paired with that resource's `computed` subjectset. A resource member
+    /// names its resource and a subjectset names the resource it belongs to,
+    /// as in Zanzibar; identities name no resource and are skipped.
     pub(super) async fn fact_targets(
         &self,
         factset: &Subjectset,
-        version: &Version,
         computed: RelationId,
-    ) -> Result<Vec<(Subject, Subjectset)>, StoreError> {
+        versions: &mut Versions,
+    ) -> Result<Vec<Result<(Subject, Subjectset), StoreError>>, StoreError> {
         let subjects = self.facts.subjects(factset, self.revision).await?;
-        Ok(counted(subjects, version, factset.relation)
-            .filter_map(|subject| {
-                let resource = match &subject {
-                    Subject::ResourceMember(resource)
-                    | Subject::Subjectset(Subjectset { resource, .. }) => resource.clone(),
-                    Subject::Identity(_) => return None,
-                };
-                let target = Subjectset {
-                    resource,
-                    relation: computed,
-                };
-                Some((subject, target))
+        let counted = self.counted(factset, subjects, versions).await;
+        Ok(counted
+            .into_iter()
+            .filter_map(|judged| {
+                judged
+                    .map(|subject| {
+                        let resource = match &subject {
+                            Subject::ResourceMember(resource)
+                            | Subject::Subjectset(Subjectset { resource, .. }) => resource.clone(),
+                            Subject::Identity(_) => return None,
+                        };
+                        let target = Subjectset {
+                            resource,
+                            relation: computed,
+                        };
+                        Some((subject, target))
+                    })
+                    .transpose()
             })
             .collect())
     }

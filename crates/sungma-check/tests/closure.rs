@@ -4,7 +4,7 @@ mod world;
 
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 
 use proptest::{prelude::*, sample::subsequence, test_runner::TestCaseError};
@@ -310,6 +310,8 @@ struct Probe<'a> {
     world: &'a World,
     failures: Vec<(Subjectset, Read)>,
     shuffle: Option<u64>,
+    /// The namespace of each version read, in order.
+    versions_read: Mutex<Vec<NamespaceId>>,
 }
 
 impl<'a> Probe<'a> {
@@ -318,6 +320,7 @@ impl<'a> Probe<'a> {
             world,
             failures: Vec::new(),
             shuffle: None,
+            versions_read: Mutex::default(),
         }
     }
 
@@ -387,6 +390,10 @@ impl NamespaceReader for Probe<'_> {
         namespace: NamespaceId,
         revision: Revision,
     ) -> Result<Option<Arc<Version>>, StoreError> {
+        self.versions_read
+            .lock()
+            .map_err(|error| StoreError(error.to_string()))?
+            .push(namespace);
         let failed = self
             .failures
             .iter()
@@ -908,4 +915,378 @@ proptest! {
         let runtime = tokio::runtime::Builder::new_current_thread().build()?;
         runtime.block_on(errors_follow_kleene_logic(facts, failures, seed))?;
     }
+}
+
+const TEAM_MEMBER: &str = r#"{ "namespace": "team", "resource": "a", "relation": "member" }"#;
+const ALICE: &str = r#"{ "identity": "alice" }"#;
+const MALLORY: &str = r#"{ "identity": "mallory" }"#;
+
+/// Loads the one fact `set@subject`, `subject` written as fact JSON.
+async fn store_fact(world: &World, set: &str, subject: &str) -> TestResult {
+    let (resource, relation) = set.split_once('#').ok_or("no relation")?;
+    let (namespace, id) = resource.split_once(':').ok_or("no namespace")?;
+    let fact = format!(
+        r#"[{{ "namespace": "{namespace}", "resource": "{id}", "relation": "{relation}", "subject": {subject} }}]"#
+    );
+    world.load_facts(&fact).await?;
+    Ok(())
+}
+
+/// Retires `team`'s `member` and introduces a new relation of that name.
+async fn replace_member(world: &World) -> TestResult {
+    world.undeclare("team", "member").await?;
+    world.declare("team", "member", This, &["identity"]).await
+}
+
+/// `team:a#member` holds alice, and is stored as a viewer of `file:x`.
+async fn teamed() -> TestResult<World> {
+    let world = World::new();
+    world.declare("team", "member", This, &["identity"]).await?;
+    let takes = ["identity", "team#member"];
+    world.declare("file", "viewer", This, &takes).await?;
+    store_fact(&world, "team:a#member", ALICE).await?;
+    store_fact(&world, "file:x#viewer", TEAM_MEMBER).await?;
+    Ok(world)
+}
+
+/// Whether the subjectset `of` is in the closure of `set` at `revision`.
+async fn holds_set(world: &World, set: &str, of: &str, revision: Revision) -> TestResult<bool> {
+    let set = known(world, set).await?;
+    let subject = Subject::Subjectset(known(world, of).await?);
+    let closure = Closure::new(world.store(), world.store(), &set, revision);
+    Ok(agree(&closure, subject).await??)
+}
+
+#[tokio::test]
+async fn a_fact_pointing_at_a_retired_relation_stays_orphaned() -> TestResult {
+    let world = teamed().await?;
+    assert!(check(&world, "file:x#viewer", "alice").await?);
+    world.undeclare("team", "member").await?;
+    assert!(!check(&world, "file:x#viewer", "alice").await?);
+    world.declare("team", "member", This, &["identity"]).await?;
+    assert!(!check(&world, "team:a#member", "alice").await?);
+    store_fact(&world, "team:a#member", MALLORY).await?;
+    assert!(check(&world, "team:a#member", "mallory").await?);
+    assert!(!check(&world, "file:x#viewer", "mallory").await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_fact_pointing_into_a_retired_namespace_stays_orphaned() -> TestResult {
+    let world = teamed().await?;
+    retire(&world, "team").await?;
+    assert!(!check(&world, "file:x#viewer", "alice").await?);
+    world.declare("team", "member", This, &["identity"]).await?;
+    store_fact(&world, "team:a#member", MALLORY).await?;
+    assert!(!check(&world, "file:x#viewer", "mallory").await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_fact_pointing_at_a_retired_relation_of_its_own_namespace_stays_orphaned() -> TestResult {
+    let world = World::new();
+    world.declare("team", "member", This, &["identity"]).await?;
+    world
+        .declare("team", "viewer", This, &["team#member"])
+        .await?;
+    store_fact(&world, "team:x#viewer", TEAM_MEMBER).await?;
+    world.declare("team", "viewer", This, &["identity"]).await?;
+    replace_member(&world).await?;
+    world
+        .declare("team", "viewer", This, &["team#member"])
+        .await?;
+    store_fact(&world, "team:a#member", MALLORY).await?;
+    assert!(!check(&world, "team:x#viewer", "mallory").await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_subjectset_pointing_at_a_retired_relation_is_not_a_member() -> TestResult {
+    let world = teamed().await?;
+    let before = head(&world).await?;
+    assert!(holds_set(&world, "file:x#viewer", "team:a#member", before).await?);
+    replace_member(&world).await?;
+    let after = head(&world).await?;
+    assert!(!holds_set(&world, "file:x#viewer", "team:a#member", after).await?);
+    assert!(holds_set(&world, "file:x#viewer", "team:a#member", before).await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_orphaned_fact_on_the_excluded_side_stops_subtracting() -> TestResult {
+    let world = World::new();
+    world.declare("team", "member", This, &["identity"]).await?;
+    world
+        .declare("file", "banned", This, &["team#member"])
+        .await?;
+    let unbanned = Exclusion(Box::new(This), Box::new(Computed("banned")));
+    world
+        .declare("file", "viewer", unbanned, &["identity"])
+        .await?;
+    store_fact(&world, "file:x#viewer", MALLORY).await?;
+    store_fact(&world, "file:x#banned", TEAM_MEMBER).await?;
+    store_fact(&world, "team:a#member", MALLORY).await?;
+    assert!(!check(&world, "file:x#viewer", "mallory").await?);
+    replace_member(&world).await?;
+    store_fact(&world, "team:a#member", MALLORY).await?;
+    assert!(check(&world, "file:x#viewer", "mallory").await?);
+    Ok(())
+}
+
+/// `file:x#viewer` is the viewers of each of its parents, and takes
+/// `subject` as one. `folder` declares `viewer` and `owner`.
+async fn parented(subject: &str) -> TestResult<World> {
+    let world = World::new();
+    world
+        .declare("folder", "viewer", This, &["identity"])
+        .await?;
+    world
+        .declare("folder", "owner", This, &["identity"])
+        .await?;
+    let parents = ["folder", "folder#owner"];
+    world.declare("file", "parent", This, &parents).await?;
+    let inherited = Rewrite::FactTo {
+        factset: "parent",
+        computed: "viewer",
+    };
+    world.declare("file", "viewer", inherited, &[]).await?;
+    store_fact(&world, "file:x#parent", subject).await?;
+    Ok(world)
+}
+
+const SPECS_OWNER: &str = r#"{ "namespace": "folder", "resource": "specs", "relation": "owner" }"#;
+const SPECS: &str = r#"{ "namespace": "folder", "resource": "specs" }"#;
+
+#[tokio::test]
+async fn a_factset_fact_pointing_at_a_retired_relation_is_not_followed() -> TestResult {
+    let world = parented(SPECS_OWNER).await?;
+    store_fact(&world, "folder:specs#viewer", MALLORY).await?;
+    assert!(check(&world, "file:x#viewer", "mallory").await?);
+    world.undeclare("folder", "owner").await?;
+    world
+        .declare("folder", "owner", This, &["identity"])
+        .await?;
+    assert!(!check(&world, "file:x#viewer", "mallory").await?);
+    Ok(())
+}
+
+/// A resource member refers to no relation.
+#[tokio::test]
+async fn a_resource_member_of_a_namespace_created_again_still_counts() -> TestResult {
+    let world = parented(SPECS).await?;
+    retire(&world, "folder").await?;
+    world
+        .declare("folder", "viewer", This, &["identity"])
+        .await?;
+    store_fact(&world, "folder:specs#viewer", MALLORY).await?;
+    assert!(check(&world, "file:x#viewer", "mallory").await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_orphaned_fact_written_again_counts_from_then_on() -> TestResult {
+    let world = teamed().await?;
+    let before = head(&world).await?;
+    replace_member(&world).await?;
+    store_fact(&world, "team:a#member", MALLORY).await?;
+    let orphaned = head(&world).await?;
+    store_fact(&world, "file:x#viewer", TEAM_MEMBER).await?;
+    assert!(check(&world, "file:x#viewer", "mallory").await?);
+    assert!(!check_at(&world, "file:x#viewer", "mallory", orphaned).await?);
+    assert!(check_at(&world, "file:x#viewer", "alice", before).await?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failed_read_of_a_subject_s_namespace_is_unknown() -> TestResult {
+    let world = teamed().await?;
+    let case = async |who| {
+        check_failing(&world, "file:x#viewer", who, "team:a#member", Read::Version).await
+    };
+    assert!(matches!(case("alice").await?, Err(ClosureError::Store(_))));
+    // A direct fact outweighs it.
+    store_fact(&world, "file:x#viewer", MALLORY).await?;
+    assert!(case("mallory").await??);
+    // The asked subjectset is stored there, and whether it counts is unknown.
+    let checked = known(&world, "file:x#viewer").await?;
+    let asked = Subject::Subjectset(known(&world, "team:a#member").await?);
+    let mut store = None;
+    let closure = failing(&world, &mut store, &checked, "team:a#member", Read::Version).await?;
+    assert!(matches!(
+        agree(&closure, asked).await?,
+        Err(ClosureError::Store(_))
+    ));
+    Ok(())
+}
+
+/// A fact under a retired relation is orphaned whatever its subject's
+/// namespace holds, so that namespace needn't be read.
+#[tokio::test]
+async fn a_failed_read_of_a_subject_s_namespace_leaves_an_orphaned_fact_orphaned() -> TestResult {
+    let world = teamed().await?;
+    let takes = ["identity", "team#member"];
+    world.undeclare("file", "viewer").await?;
+    world.declare("file", "viewer", This, &takes).await?;
+    let result = check_failing(
+        &world,
+        "file:x#viewer",
+        "alice",
+        "team:a#member",
+        Read::Version,
+    )
+    .await?;
+    assert!(!result?);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_parent_that_holds_outweighs_a_failed_read_of_another_s_namespace() -> TestResult {
+    let world = parented(SPECS_OWNER).await?;
+    world
+        .declare("shelf", "viewer", This, &["identity"])
+        .await?;
+    let parents = ["folder", "folder#owner", "shelf"];
+    world.declare("file", "parent", This, &parents).await?;
+    store_fact(
+        &world,
+        "file:x#parent",
+        r#"{ "namespace": "shelf", "resource": "s" }"#,
+    )
+    .await?;
+    store_fact(&world, "shelf:s#viewer", MALLORY).await?;
+    let case = async |who| {
+        check_failing(
+            &world,
+            "file:x#viewer",
+            who,
+            "folder:specs#owner",
+            Read::Version,
+        )
+        .await
+    };
+    assert!(case("mallory").await??);
+    assert!(matches!(case("alice").await?, Err(ClosureError::Store(_))));
+    Ok(())
+}
+
+/// An orphaned fact isn't followed, so it can't pass the depth limit.
+#[tokio::test]
+async fn an_orphaned_fact_at_the_depth_limit_is_not_followed() -> TestResult {
+    let world = World::new();
+    world.declare("team", "member", This, &["identity"]).await?;
+    let takes = ["group#member", "team#member"];
+    world.declare("group", "member", This, &takes).await?;
+    for i in 1..MAX_DEPTH {
+        let next =
+            format!(r#"{{ "namespace": "group", "resource": "g{i}", "relation": "member" }}"#);
+        store_fact(&world, &format!("group:g{}#member", i - 1), &next).await?;
+    }
+    let last = format!("group:g{}#member", MAX_DEPTH - 1);
+    store_fact(&world, &last, TEAM_MEMBER).await?;
+    let latest = head(&world).await?;
+    let result = outcome_at(&world, "group:g0#member", "alice", latest).await?;
+    assert!(matches!(result, Err(ClosureError::DepthExceeded(_))));
+    replace_member(&world).await?;
+    assert!(!check(&world, "group:g0#member", "alice").await?);
+    Ok(())
+}
+
+async fn expanded(world: &World, set: &str) -> TestResult<Option<Expansion>> {
+    let set = known(world, set).await?;
+    let closure = Closure::new(world.store(), world.store(), &set, head(world).await?);
+    Ok(closure.expand().await?)
+}
+
+#[tokio::test]
+async fn expand_leaves_out_facts_pointing_at_a_retired_relation() -> TestResult {
+    let world = teamed().await?;
+    store_fact(&world, "file:x#viewer", MALLORY).await?;
+    replace_member(&world).await?;
+    assert_eq!(
+        expanded(&world, "file:x#viewer").await?,
+        Some(Expansion::Subjects(vec![identity("mallory")?]))
+    );
+
+    let world = parented(SPECS_OWNER).await?;
+    world.undeclare("folder", "owner").await?;
+    assert_eq!(
+        expanded(&world, "file:x#viewer").await?,
+        Some(Expansion::Union(vec![]))
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failed_read_of_a_subject_s_namespace_fails_expand() -> TestResult {
+    let cases = [
+        (teamed().await?, "team:a#member"),
+        (parented(SPECS_OWNER).await?, "folder:specs#owner"),
+    ];
+    for (world, failed) in cases {
+        let checked = known(&world, "file:x#viewer").await?;
+        let mut store = None;
+        let closure = failing(&world, &mut store, &checked, failed, Read::Version).await?;
+        assert!(
+            matches!(closure.expand().await, Err(ClosureError::Store(_))),
+            "{failed}"
+        );
+    }
+    Ok(())
+}
+
+/// The namespaces whose versions `run` reads over a probe of `world`.
+async fn versions_read(
+    world: &World,
+    set: &str,
+    run: impl AsyncFnOnce(Closure<'_, Probe<'_>, Probe<'_>>) -> TestResult,
+) -> TestResult<Vec<NamespaceId>> {
+    let set = known(world, set).await?;
+    let probe = Probe::new(world);
+    run(Closure::new(&probe, &probe, &set, head(world).await?)).await?;
+    let read = probe.versions_read.lock().map_err(|_| "poisoned")?;
+    Ok(read.clone())
+}
+
+#[tokio::test]
+async fn a_namespace_already_read_is_not_read_again_to_judge_a_fact() -> TestResult {
+    let world = teamed().await?;
+    let second = r#"{ "namespace": "team", "resource": "b", "relation": "member" }"#;
+    store_fact(&world, "file:x#viewer", second).await?;
+    let file = NamespaceId(world.intern(Pool::Namespaces, "file").await?);
+    let team = NamespaceId(world.intern(Pool::Namespaces, "team").await?);
+    let member = Subject::Subjectset(known(&world, "team:a#member").await?);
+
+    // The asked subjectset is stored there, so only it is judged.
+    let direct = versions_read(&world, "file:x#viewer", async |closure| {
+        assert!(closure.contains(&member).await?);
+        Ok(())
+    })
+    .await?;
+    assert_eq!(direct, [file, team]);
+
+    // Each followed subjectset's namespace is read once, to judge its fact.
+    let followed = versions_read(&world, "file:x#viewer", async |closure| {
+        assert!(!closure.contains(&identity("mallory")?).await?);
+        Ok(())
+    })
+    .await?;
+    assert_eq!(followed, [file, team, team]);
+
+    let expanded = versions_read(&world, "file:x#viewer", async |closure| {
+        closure.expand().await?;
+        Ok(())
+    })
+    .await?;
+    assert_eq!(expanded, [file, team]);
+
+    let world = parented(SPECS_OWNER).await?;
+    let file = NamespaceId(world.intern(Pool::Namespaces, "file").await?);
+    let folder = NamespaceId(world.intern(Pool::Namespaces, "folder").await?);
+    let inherited = versions_read(&world, "file:x#viewer", async |closure| {
+        assert!(!closure.contains(&identity("mallory")?).await?);
+        Ok(())
+    })
+    .await?;
+    assert_eq!(inherited, [file, folder]);
+    Ok(())
 }

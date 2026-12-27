@@ -19,7 +19,7 @@ use sungma::{
 /// partition key and the subject is the sort key. Every read is as of a
 /// revision, and gives each fact with the revision that wrote it, where
 /// the span covering the read opened. Which facts count is the reader's
-/// rule, not the store's: see [`Version::counts`].
+/// rule, not the store's: see [`sungma::version::counts`].
 pub trait FactReader {
     /// The revision of the latest write, of a fact or of a namespace
     /// version: both share one timeline, so a read at the head sees both.

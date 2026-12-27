@@ -4,11 +4,12 @@
 use std::collections::HashMap;
 
 use sungma::{
+    graph::{Resource, Subject, Subjectset},
     id::{NamespaceId, RelationId},
     namespace::{Constraint, Namespace},
     revision::Revision,
     rewrite::Rewrite::This,
-    version::{Epochs, StoredVersionError, Version},
+    version::{Epochs, StoredVersionError, Version, counts},
 };
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -48,16 +49,85 @@ fn a_relation_brought_back_gets_a_new_epoch() {
     assert_eq!(again.epoch(BANNED), Some(Revision(50)));
 }
 
+const FILE: NamespaceId = NamespaceId(0);
+const TEAM: NamespaceId = NamespaceId(1);
+const GONE: NamespaceId = NamespaceId(2);
+
+fn resource(namespace: NamespaceId) -> TestResult<Resource> {
+    Ok(Resource {
+        namespace,
+        id: "a".parse()?,
+    })
+}
+
+fn set(namespace: NamespaceId, relation: RelationId) -> TestResult<Subjectset> {
+    Ok(Subjectset {
+        resource: resource(namespace)?,
+        relation,
+    })
+}
+
 #[test]
-fn a_fact_counts_from_its_relation_s_epoch() {
+fn a_fact_counts_from_its_relation_s_epoch() -> TestResult {
     let epochs = Epochs::following(None, [OWNER], Revision(10));
-    assert!(!epochs.counts(OWNER, Revision(9)));
-    assert!(epochs.counts(OWNER, Revision(10)));
-    assert!(epochs.counts(OWNER, Revision(11)));
-    assert!(!epochs.counts(BANNED, Revision(11)));
+    let alice = Subject::Identity("alice".parse()?);
+    let judged = |relation, written| -> TestResult<bool> {
+        let set = set(FILE, relation)?;
+        Ok(counts(&set, &alice, Revision(written), |_| {
+            Ok::<_, String>(Some(&epochs))
+        })?)
+    };
+    assert!(!judged(OWNER, 9)?);
+    assert!(judged(OWNER, 10)?);
+    assert!(judged(OWNER, 11)?);
+    assert!(!judged(BANNED, 11)?);
     let mut all: Vec<_> = epochs.iter().collect();
     all.sort();
     assert_eq!(all, [(OWNER, Revision(10))]);
+    Ok(())
+}
+
+#[test]
+fn a_fact_counts_only_from_the_epoch_of_each_relation_it_refers_to() -> TestResult {
+    let file = Epochs::following(None, [OWNER], Revision(10));
+    let team = Epochs::following(None, [OWNER], Revision(20));
+    let under = set(FILE, OWNER)?;
+    let judged = |subject: &Subject, written| {
+        counts(&under, subject, Revision(written), |namespace| {
+            Ok::<_, String>(match namespace {
+                FILE => Some(&file),
+                TEAM => Some(&team),
+                _ => None,
+            })
+        })
+    };
+    let members = Subject::Subjectset(set(TEAM, OWNER)?);
+    assert!(!judged(&members, 19)?);
+    assert!(judged(&members, 20)?);
+    assert!(!judged(&Subject::Subjectset(set(TEAM, BANNED)?), 20)?);
+    assert!(!judged(&Subject::Subjectset(set(GONE, OWNER)?), 20)?);
+    // A resource member refers to no relation.
+    assert!(judged(&Subject::ResourceMember(resource(GONE)?), 10)?);
+    Ok(())
+}
+
+#[test]
+fn a_subject_s_namespace_is_asked_for_only_when_the_fact_s_own_relation_counts() -> TestResult {
+    let file = Epochs::following(None, [OWNER], Revision(10));
+    let under = set(FILE, OWNER)?;
+    let members = Subject::Subjectset(set(TEAM, OWNER)?);
+    let judged = |written| {
+        counts(&under, &members, Revision(written), |namespace| {
+            if namespace == FILE {
+                Ok(Some(&file))
+            } else {
+                Err(namespace)
+            }
+        })
+    };
+    assert_eq!(judged(9), Ok(false));
+    assert_eq!(judged(10), Err(TEAM));
+    Ok(())
 }
 
 fn stored(
@@ -83,8 +153,7 @@ fn a_stored_version_keeps_its_epochs() -> TestResult {
     assert_eq!(version.epoch(BANNED), Some(Revision(30)));
     assert!(version.declares(OWNER));
     assert!(!version.declares(RelationId(2)));
-    assert!(version.counts(BANNED, Revision(30)));
-    assert!(!version.counts(BANNED, Revision(29)));
+    assert_eq!(version.epochs().epoch(BANNED), Some(Revision(30)));
     assert!(version.namespace().rewrite(&OWNER).is_some());
     Ok(())
 }
@@ -112,11 +181,7 @@ fn a_stored_version_needs_an_epoch_for_exactly_each_relation() -> TestResult {
 
 #[test]
 fn constraints_admit_by_relation_and_ignore_order() -> TestResult {
-    use sungma::{
-        graph::{Resource, Subject},
-        rewrite::Rewrite::Computed,
-        version::Constraints,
-    };
+    use sungma::{rewrite::Rewrite::Computed, version::Constraints};
     let folder = NamespaceId(3);
     let namespace = Namespace::new(vec![
         (

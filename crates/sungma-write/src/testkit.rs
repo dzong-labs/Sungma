@@ -143,6 +143,7 @@ macro_rules! store_tests {
             an_insert_under_an_undeclared_relation_stores_nothing,
             an_insert_its_relation_does_not_admit_stores_nothing,
             inserting_a_fact_from_before_its_epoch_opens_a_new_span,
+            inserting_a_fact_from_before_its_subject_s_epoch_opens_a_new_span,
             creating_a_namespace_that_has_a_current_version_is_refused,
             a_new_version_closes_the_current_one,
             a_write_based_on_an_older_version_stores_nothing,
@@ -700,22 +701,44 @@ async fn redeclare<S: Stores>(
     .await
 }
 
+/// Inserts the fact of `subject`, replaces each relation not in `kept` with
+/// a new one of its name, and inserts the fact again, twice: the first opens
+/// a new span and the second keeps it.
+async fn reinserting_opens_a_new_span<S: Stores>(
+    stores: S,
+    subject: Subject,
+    kept: &[RelationId],
+) -> TestResult {
+    let stores = declared(stores).await?;
+    let fact = fact(subject);
+    let insert = [Insert(fact.clone())];
+    let reader = stores.reader();
+    let written = |revision| reader.written(&fact.subjectset, &fact.subject, Revision(revision));
+    write(&stores, &insert).await?;
+    redeclare(&stores, DOC, declaring(DOC, kept)?).await?;
+    let back = redeclare(&stores, DOC, declaring(DOC, &[OWNER, MEMBER])?).await?;
+    assert_eq!(back, Revision(4));
+    write(&stores, &insert).await?;
+    assert_eq!(written(4).await?, Some(Revision(2)));
+    assert_eq!(written(5).await?, Some(Revision(5)));
+    write(&stores, &insert).await?;
+    assert_eq!(written(6).await?, Some(Revision(5)));
+    Ok(())
+}
+
 /// A fact written before its relation's epoch is stored again in a new
 /// span when it's inserted again, and one written after keeps its span.
 pub async fn inserting_a_fact_from_before_its_epoch_opens_a_new_span<S: Stores>(
     stores: S,
 ) -> TestResult {
-    let stores = declared(stores).await?;
-    write(&stores, &[Insert(fact(alice()))]).await?;
-    redeclare(&stores, DOC, declaring(DOC, &[MEMBER])?).await?;
-    let back = redeclare(&stores, DOC, declaring(DOC, &[OWNER, MEMBER])?).await?;
-    assert_eq!(back, Revision(4));
-    write(&stores, &[Insert(fact(alice()))]).await?;
-    assert_eq!(written(&stores, 4).await?, Some(Revision(2)));
-    assert_eq!(written(&stores, 5).await?, Some(Revision(5)));
-    write(&stores, &[Insert(fact(alice()))]).await?;
-    assert_eq!(written(&stores, 6).await?, Some(Revision(5)));
-    Ok(())
+    reinserting_opens_a_new_span(stores, alice(), &[MEMBER]).await
+}
+
+/// The same for the epoch of its subject's relation.
+pub async fn inserting_a_fact_from_before_its_subject_s_epoch_opens_a_new_span<S: Stores>(
+    stores: S,
+) -> TestResult {
+    reinserting_opens_a_new_span(stores, Subject::Subjectset(other()), &[OWNER]).await
 }
 
 /// A second subjectset, also stored as a subject.

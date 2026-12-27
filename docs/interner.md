@@ -9,6 +9,8 @@ Namespace and relation names only, in `Pool::Namespaces` and `Pool::Relations`. 
 - Namespace and relation names are few and bounded, and change only with a namespace version, so every node can cache the whole dictionary.
 - Resource ids and identities are unbounded and grow with the fact store. Interning them would make the dictionary a second large store: replicated to every node, read on every check, written in revision order with the facts so a name resolves at least as fresh as the zookie, and garbage-collected as facts go. A `u32` id would also cap them at about four billion.
 
+A name keeps its id forever, and an id means the same name in every namespace. So an id can't tell a retired relation from a later one of the same name. The epoch does that, and [Why relations need epochs](notes/why-relations-need-epochs.md) says why it can't be the id's job.
+
 ## Minting an id
 
 ```mermaid

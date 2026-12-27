@@ -1,9 +1,12 @@
 //! Reading the facts under one subjectset.
 
+use std::collections::HashMap;
+
 use sungma::{
     name::{FactName, SubjectName, SubjectsetName},
     revision::Revision,
     store::StoreError,
+    version,
 };
 use sungma_names::{resolve, store::Dictionary};
 use sungma_schema::{
@@ -60,9 +63,10 @@ where
         };
         let namespace = set.resource.namespace;
         let entry = namespaces::at(self.items, namespace, revision, READ).await?;
-        let Some(epochs) = entry.as_ref().and_then(namespaces::Entry::epochs) else {
+        if entry.as_ref().and_then(namespaces::Entry::epochs).is_none() {
             return Ok(Vec::new());
-        };
+        }
+        let mut entries = HashMap::from([(namespace, entry)]);
         let of = match subject {
             Some(subject) => {
                 let found = resolve::subject(self.dictionary, subject).await;
@@ -80,7 +84,23 @@ where
         let rows = facts::rows(self.items, &set, rows, READ).await?;
         let mut found = Vec::new();
         for (held, written) in facts::covering(&rows, revision) {
-            if !epochs.counts(set.relation, written) || of.as_ref().is_some_and(|id| *id != held) {
+            if of.as_ref().is_some_and(|id| *id != held) {
+                continue;
+            }
+            let counts = loop {
+                let judged = version::counts(&set, &held, written, |namespace| {
+                    let entry = entries.get(&namespace).ok_or(namespace)?;
+                    Ok(entry.as_ref().and_then(namespaces::Entry::epochs))
+                });
+                match judged {
+                    Ok(counts) => break counts,
+                    Err(namespace) => {
+                        let entry = namespaces::at(self.items, namespace, revision, READ).await?;
+                        entries.insert(namespace, entry);
+                    }
+                }
+            };
+            if !counts {
                 continue;
             }
             found.push(FactName {

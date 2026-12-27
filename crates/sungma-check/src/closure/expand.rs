@@ -1,13 +1,15 @@
 //! Expand: one level of a subjectset's rewrite tree, with the facts read
 //! at the revision.
 
+use std::sync::Arc;
+
 use sungma::{
     graph::{Subject, Subjectset},
     rewrite::Rewrite,
     version::Version,
 };
 
-use super::{BoxFuture, Closure, ClosureError, counted};
+use super::{BoxFuture, Closure, ClosureError, holding};
 use crate::store::{FactReader, NamespaceReader};
 
 /// One level of a subjectset's rewrite tree.
@@ -39,14 +41,17 @@ impl<'a, T: NamespaceReader + Sync, F: FactReader + Sync> Closure<'a, T, F> {
     fn expand_node<'b>(
         &'b self,
         rewrite: &'b Rewrite,
-        version: &'b Version,
+        version: &'b Arc<Version>,
         set: &'b Subjectset,
     ) -> BoxFuture<'b, Result<Expansion, ClosureError>> {
         Box::pin(async move {
             Ok(match rewrite {
                 Rewrite::This => {
                     let subjects = self.facts.subjects(set, self.revision).await?;
-                    Expansion::Subjects(counted(subjects, version, set.relation).collect())
+                    let counted = self
+                        .counted(set, subjects, &mut holding(set, version))
+                        .await;
+                    Expansion::Subjects(counted.into_iter().collect::<Result<_, _>>()?)
                 }
                 Rewrite::Computed(relation) => Expansion::Reference(Subjectset {
                     resource: set.resource.clone(),
@@ -58,11 +63,11 @@ impl<'a, T: NamespaceReader + Sync, F: FactReader + Sync> Closure<'a, T, F> {
                         relation: *factset,
                     };
                     Expansion::Union(
-                        self.fact_targets(&factset, version, *computed)
+                        self.fact_targets(&factset, *computed, &mut holding(&factset, version))
                             .await?
                             .into_iter()
-                            .map(|(_, target)| Expansion::Reference(target))
-                            .collect(),
+                            .map(|judged| judged.map(|(_, target)| Expansion::Reference(target)))
+                            .collect::<Result<_, _>>()?,
                     )
                 }
                 Rewrite::Union(operands) => {
@@ -82,7 +87,7 @@ impl<'a, T: NamespaceReader + Sync, F: FactReader + Sync> Closure<'a, T, F> {
     async fn expand_all(
         &self,
         operands: &[Rewrite],
-        version: &Version,
+        version: &Arc<Version>,
         set: &Subjectset,
     ) -> Result<Vec<Expansion>, ClosureError> {
         let mut expanded = Vec::with_capacity(operands.len());

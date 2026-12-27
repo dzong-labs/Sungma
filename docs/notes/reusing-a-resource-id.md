@@ -7,11 +7,12 @@ cites:
   - "[[resource]]"
   - "[[fact]]"
   - "[[sungma-authorization]]"
+  - "[[why-relations-need-epochs]]"
 ---
 
 # Reusing a resource id
 
-A [[resource]] id is opaque to Sungma. Sungma doesn't know when the thing an id stands for is deleted, or when another thing gets the same id. So a [[fact]] about `project:apollo` applies to whatever `apollo` is now.
+A [[resource]] id is opaque to Sungma. Sungma doesn't know when the thing an id stands for is deleted, or when another thing gets the same id. So a [[fact]] about `project:apollo` applies to whatever `apollo` is now. Relations are different: Sungma does know when one is retired, and [[why-relations-need-epochs]] says how its facts stay orphaned.
 
 Say Bob owns a project named Apollo, stored as `project:apollo#owner@bob`. Apollo is deleted, and months later someone creates a new project named Apollo. Bob's fact is still there, so Bob owns the new Apollo.
 

@@ -22,6 +22,7 @@ cites:
   - "[[catalog]]"
   - "[[expand]]"
   - "[[epoch]]"
+  - "[[one-timeline]]"
   - "[[revision]]"
 ---
 
@@ -200,8 +201,8 @@ The fact endpoint writes and reads facts under customers' relations. It has one 
 | Read the facts under a subjectset `N:r#R` | `.Check("reader", "sungma.relation:{N}/{R}")` | Reads the facts under one [[subjectset]]. |
 | Read the facts of a resource `N:r` | `.Check("reader", "sungma.relation:{N}/{R}")` for each relation `R` | Reads the facts of one resource, holding only the relations whose guard the caller passes. |
 | Check whether a subject is in `N:r#R` | `.Check("reader", "sungma.relation:{N}/{R}")` | Answers one check. |
-| [[expand]] `N:r#R` | `.Check("reader", "sungma.relation:{N}/{R}")`; see [open question 9](#open) | Shows the subjects in a subjectset's closure. |
-| Watch changes and checks | open; see [open question 10](#open) | Streams changes to facts and namespaces, and the checks Sungma decides. |
+| [[expand]] `N:r#R` | `.Check("reader", "sungma.relation:{N}/{R}")`; see [open question 8](#open) | Shows the subjects in a subjectset's closure. |
+| Watch changes and checks | open; see [open question 9](#open) | Streams changes to facts and namespaces, and the checks Sungma decides. |
 
 A batch is refused whole if any fact in it fails its guard.
 
@@ -306,6 +307,10 @@ Namespaces, relations and groups each have a name and a creation. The name is wh
 Facts in Sungma's own namespaces are about a creation, not a name. Bob's ownership of `billing` is stored on `billing` as created at revision 40, written here `sungma.namespace:billing@40`. The endpoints accept names, and resolve each name to its current creation before they write or check. A retired name has no current creation, so a write to it is refused. A name created again resolves to its new creation, which no earlier fact mentions. So Carol, who creates `billing` after Bob's `billing` was retired, starts with only her own `owner` fact, and Bob's facts stay with the `billing` he owned.
 
 The same holds one level down. A relation dropped and declared again is a new creation of `sungma.relation:billing/approver`, so facts on the old creation don't apply to it.
+
+The same holds for facts in other namespaces whose subject is a [[subjectset]] of the retired one. `file:secret#viewer@billing:acct-42#member` refers to the `member` of the old `billing`, so it's orphaned when `billing` is retired, and whoever manages the new `billing` can't reach `file:secret` through it. [One timeline](one-timeline.md#epochs-and-orphaned-facts) has the rule.
+
+It doesn't hold for facts whose subject is a resource, which refers to no relation. `file:secret#parent@billing:acct-42#...` still counts after `billing` is created again. If `file` computes `viewer` through `parent`, whoever manages the new `billing` decides who views `file:secret`. That's accepted: a resource is only a name, as [[reusing-a-resource-id]] says. A caller who doesn't want it retires such facts when the namespace is retired.
 
 Restoring a retired name resumes its old creation, so its facts apply again, as [A retired namespace can be restored](../notes/a-retired-namespace-can-be-restored.md) says.
 
@@ -413,16 +418,15 @@ Some rules need the request's context, which the model doesn't hold. Privileged 
 2. What `operator` covers beyond logs and metrics, such as health, and whether operators may read namespace documents to diagnose a problem.
 3. Whether a namespace's owner should be able to transfer ownership, or retire the last owner fact while root owners still own it through `parent`.
 4. How a namespace version that adds more relations than one unit of work holds gets its `parent` facts, and how namespace writes and the table make room for fact items in a namespace write. [Table](table.md#open) holds the general question of writes larger than one unit of work.
-5. What happens to facts in other namespaces that point into a namespace when it's created again. Facts under the old namespace stay dead, since every relation gets a new [[epoch]]. Its managers start fresh too, since they're facts about a creation. But a fact such as `file:secret#viewer@billing:acct-42#member` lives under `file` and still counts, so whoever manages the new `billing` decides who is in `billing:acct-42#member`. A proposed answer: a fact whose subject is in another namespace records that subject's epoch when it's written, the epoch of the subject's relation or, for a resource member, the epoch its namespace was last created at. It counts only while both its own relation's epoch and its recorded subject epoch hold. A fact pointing into the new namespace that is wanted again is written again, and records the new epoch. This changes [One timeline](one-timeline.md), which says when a fact counts, and [Table](table.md), which says what a span stores.
-6. How a relation's options declare the nesting limits, no cycles and bounded depth and width, so they're declared on `member` in the model and apply to any relation that declares them.
-7. Whether the other checks on the data, a fact only under a declared relation and a fact naming only a created group, become rules in the model or stay data checks.
-8. How privileged writes need a recent sign-in until conditions exist. Once they do, a privileged relation's condition requires a recent `auth_time`, as [Conditions](#conditions) says.
-9. Whether Expand runs the reader guard on each subjectset it reaches, as well as the one it expands. An expansion shows the members of subjectsets under other relations, such as a group's members, that the caller may not be able to read on their own.
+5. How a relation's options declare the nesting limits, no cycles and bounded depth and width, so they're declared on `member` in the model and apply to any relation that declares them.
+6. Whether the other checks on the data, a fact only under a declared relation and a fact naming only a created group, become rules in the model or stay data checks.
+7. How privileged writes need a recent sign-in until conditions exist. Once they do, a privileged relation's condition requires a recent `auth_time`, as [Conditions](#conditions) says.
+8. Whether Expand runs the reader guard on each subjectset it reaches, as well as the one it expands. An expansion shows the members of subjectsets under other relations, such as a group's members, that the caller may not be able to read on their own.
     - **A known escalation, deferred.** A fact writer can read a list of people they aren't allowed to see. Say Mallory may write `file/parent` and expand `file/viewer`, and `viewer = "this | (parent, viewer)"`. She writes `file:mine#parent@folder:payroll#...`, pointing her own file at a folder she can't read, then expands `file:mine#viewer`. The expansion follows `parent` into `folder:payroll` and lists its viewers. She needs no relation that writes namespaces, only an everyday one that writes facts.
     - It's an escalation only because Sungma guards reads per relation. Systems that give a caller the whole store, as OpenFGA and SpiceDB do, have no such boundary to cross, and leave keeping teams apart to separate stores or to applications.
     - The fix: Expand, and any later listing of subjects, runs the reader guard of each subjectset it enters, and shows a branch the caller can't read as hidden rather than listing its people. Pointing stays free, and fact writers keep Expand.
     - It must be decided before Expand ships. Adding it later changes what Expand returns.
-10. Which guard Watch runs. Watch streams changes to facts and namespaces, and the checks Sungma decides. The changes carry facts under many relations, and namespace versions across the catalog, so no guard on one resource covers it. Filtering each change by its relation's reader guard at its revision stays in the model, but it isn't one fixed guard, and it leaves open whether a caller learns that a change it can't read happened. A deployment relation, such as a `watcher` on `sungma.root`, would be one fixed guard, but its holders would read every fact.
+9. Which guard Watch runs. Watch streams changes to facts and namespaces, and the checks Sungma decides. The changes carry facts under many relations, and namespace versions across the catalog, so no guard on one resource covers it. Filtering each change by its relation's reader guard at its revision stays in the model, but it isn't one fixed guard, and it leaves open whether a caller learns that a change it can't read happened. A deployment relation, such as a `watcher` on `sungma.root`, would be one fixed guard, but its holders would read every fact.
     - A proposed answer for changes: a caller watches one thing at a time, and each has its own guard.
 
       | Watching | What it streams | Guard |
@@ -437,5 +441,5 @@ Some rules need the request's context, which the model doesn't hold. Privileged 
     - An event's audience is its namespace, and only its audience can read it. `auditor` is already granted on a namespace. One deployment serves a whole enterprise, and one part of it doesn't see another's events: at a trading firm, the team that runs email doesn't see events about the trading team's resources. Watch signs each event and encrypts it for its audience, so the rule holds even when the broker delivers an event to the wrong listener.
     - The signing and encryption could use the JOSE standards behind JWT, e.g. JWS to sign and JWE to encrypt. Watch signs the event first, then encrypts the signed event under a one-time key. That key is encrypted separately for each audience allowed to read the event. A listener with access decrypts the event and still holds Watch's signature as proof of where it came from.
     - Open: who reads an event that spans audiences, such as a check on one namespace whose grounds cite facts in another, and what stays unencrypted for routing.
-11. How Author learns which actions the caller may take. The Check endpoint can't ask about Sungma's own relations, so Author can't check whether the caller owns a group or a namespace before it offers to change one.
-12. Whether a caller who can write facts can also look people and groups up, through `directory_reader`, since they can't pick who to name otherwise, or whether `directory_reader` is given separately.
+10. How Author learns which actions the caller may take. The Check endpoint can't ask about Sungma's own relations, so Author can't check whether the caller owns a group or a namespace before it offers to change one.
+11. Whether a caller who can write facts can also look people and groups up, through `directory_reader`, since they can't pick who to name otherwise, or whether `directory_reader` is given separately.

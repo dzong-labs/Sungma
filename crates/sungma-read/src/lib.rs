@@ -1,8 +1,7 @@
 //! The API's reads: facts and namespace documents at a snapshot, read
 //! from their rows and named as a caller names them. A read applies the
-//! rule every reader applies: a fact counts only when its namespace's
-//! version at the read declares its relation and the fact was written at
-//! or after the relation's epoch. See `docs/specs/one-timeline.md`.
+//! rule every reader applies, [`sungma::version::counts`]. See
+//! `docs/specs/one-timeline.md`.
 //!
 //! The `http` feature adds the Read service's routes, in `http`, and the
 //! `server` feature its binary, `sungma-read`.
