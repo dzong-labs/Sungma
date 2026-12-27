@@ -83,8 +83,8 @@ dependencies = [
 
 [[package]]
 name = "bounded-clock"
-version = "0.1.0"
-source = "git+https://github.com/dzong-labs/bounded-clock?rev=cf5ae43c95fad08e7822f03b91dbd0bf31420591#cf5ae43c95fad08e7822f03b91dbd0bf31420591"
+version = "0.1.1"
+source = "git+https://github.com/dzong-labs/bounded-clock?tag=v0.1.1#06d89f0e75cd148b7112f1d6faa283186f6e4ccb"
 dependencies = [
  "aes-siv",
  "getrandom 0.4.4",

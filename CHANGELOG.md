@@ -13,7 +13,7 @@ The first release, not yet tagged. A proof of concept.
 - Write: atomic writes of facts and namespaces, each stamped with one revision.
 - Namespace documents: relations, their rewrites and their constraints, with a parser and a printer. Versioned namespaces.
 - Fact documents, for seeding a store and for writes.
-- The revision clock, from bounded-clock: a development counter clock, and a system clock bounded by NTS time servers.
+- The revision clock, from bounded-clock: a development counter clock, and `NtpClock`, bounded by NTP or NTS servers.
 - Storage on a memory table or on DynamoDB Local.
 - Author, the web UI: sign-in through an OpenID Connect provider behind a backend-for-frontend, Home and sign-out.
 - The binaries `sungma-check`, `sungma-read`, `sungma-write` and `sungma-author`, and a container image that holds all four.

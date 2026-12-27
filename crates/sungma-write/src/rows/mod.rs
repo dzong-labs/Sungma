@@ -132,7 +132,12 @@ where
 
     /// Moves the clock past `last`, a revision another writer stamped.
     async fn catch_up(&self, last: Revision) -> Result<(), ClockFault> {
-        self.clock.wait(nanos(last)).await
+        let at = nanos(last);
+        let stamped = Reading {
+            earliest: at,
+            latest: at,
+        };
+        self.clock.wait(stamped).await
     }
 
     /// Commits `work`, whose first step moves the head from `head`. When
@@ -177,7 +182,7 @@ where
 
     /// Waits out the write's commit-wait, then gives its revision.
     async fn settle(&self, reading: Reading) -> Result<Revision, ClockFault> {
-        self.clock.wait(reading.latest).await?;
+        self.clock.wait(reading).await?;
         Ok(revision(reading))
     }
 }
