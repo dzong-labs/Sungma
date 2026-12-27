@@ -32,4 +32,4 @@ Compiling turns each relation's rewrite into something run directly, once per na
 
 ## Where it stands
 
-Not planned. Revisit it with Check's own store, or once measured checks show reads spent on branches that couldn't match. It turns on one decision: whether namespaces declare subject types.
+Not planned for today's store. [[check-store-of-integers]] proposes a store of Check's own that holds facts in memory and rewrites as bytecode, where the reads no longer dominate. Otherwise revisit it once measured checks show reads spent on branches that couldn't match. It turns on one decision: whether namespaces declare subject types.
