@@ -13,6 +13,9 @@ cites:
   - "[[graph]]"
   - "[[catalog]]"
   - "[[decision]]"
+  - "[[fact]]"
+  - "[[subjectset]]"
+  - "[[why-relations-need-epochs]]"
 ---
 
 # One timeline for facts and namespaces
@@ -36,16 +39,18 @@ Proposed. Every [[fact]] and every [[namespace]] version holds over a [[span]] o
 ## Epochs and orphaned facts
 
 - Each namespace version records an [[epoch]] for each relation it declares: the revision at which the relation was last declared. A version that keeps a relation keeps its epoch. A version that adds a relation, or declares a dropped one again, sets its epoch to the version's revision.
-- At revision R, a fact counts only when its namespace version at R declares its relation and the fact's span opened at or after that relation's epoch.
-- A fact under a relation its namespace dropped is an [[orphaned-fact]]. It counts as nonexistent. Nothing retires it, and replays before the drop still see it.
+- Every fact refers to the relation it's stored under. A fact whose subject is a [[subjectset]] also refers to that subjectset's relation, often in another namespace. Identities and resource members refer to no relation.
+- At revision R, a fact counts only when, for every relation it refers to, that relation's namespace version at R declares it and the fact's span opened at or after its epoch.
+- A fact that refers to a retired relation is an [[orphaned-fact]]. It counts as nonexistent. Nothing retires it, and replays before the relation was retired still see it.
+- [[why-relations-need-epochs]] explains why both relations are tested, and why an interned id can't do an epoch's job.
 - Declaring the relation again moves its epoch, so orphaned facts stay dead and old facts don't count again.
-- A write of a fact whose current span opened before its relation's epoch opens a new span. Otherwise a fact written again after the relation returns would stay dead.
+- A write of a fact whose current span opened before the epoch of any relation it refers to opens a new span. Otherwise a fact written again after the relation returns would stay dead.
 - Every reader applies the same rule: decide, expand, read, watch and dumps.
 - An epoch is per relation, not per namespace version. New versions don't close fact spans, so facts under a relation the new version keeps still count. Only relations the new version adds or brings back get a new epoch.
 
 ## Retiring a namespace
 
-- Retiring a namespace closes its latest version's span and opens no new one. From then on no version declares its relations, so every fact under it is orphaned.
+- Retiring a namespace closes its latest version's span and opens no new one. From then on no version declares its relations, so every fact that refers to one of them is orphaned, whichever namespace the fact is in. A fact whose subject is a resource of the namespace refers to none of its relations, so it still counts.
 - Writing the namespace again after it was retired declares each of its relations again. Each gets the new version's revision as its epoch, so facts from before the retirement don't resurrect.
 
 ## Sample
@@ -77,6 +82,8 @@ What a read at each revision counts:
 
 Bob's ban doesn't come back at 35, and none of the three facts comes back at 55. Writing Bob's fact again at 60 restores it deliberately: its old span opened before the epoch, so the write opens a new one. A replay at 15 still reads version 1 and finds Bob banned.
 
+A fact that points at a relation follows the same rule. Say `doc:b#viewer@file:a#banned` is written at 16, and `doc` never changes. It counts at 16, and not from 20 on: at 30 `file` introduces another `banned`, and 16 is before its epoch. So erin, who is in the new `banned` from 35, isn't in `doc:b#viewer`. Writing the fact again at 36 opens a new span, which refers to the new `banned`.
+
 ## What is accepted
 
 - A namespace write never scans the graph and never rewrites facts. Relation names in rewrites are bound late, so the catalog can't tell which other namespaces reach a dropped relation. Dropping a relation empties it everywhere, including on the excluded side of another namespace's exclusion, which can widen closures there.
@@ -88,5 +95,7 @@ A fact write is checked against the namespace version at the write's revision: t
 
 ## Related
 
+- [[why-relations-need-epochs]], the reasons behind the epoch rule.
+- [[reusing-a-resource-id]], for facts whose subject is a resource.
 - [[ideas-from-kingo]], ideas 1, 4 and 5.
 - [[namespace-writes-wait-on-namespace-versioning]].

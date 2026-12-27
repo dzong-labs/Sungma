@@ -3,22 +3,22 @@
 //!
 //! A writer gives a new version its [`Epochs`] with [`Epochs::following`],
 //! and a reader builds the [`Version`] it reads back with
-//! [`Version::stored`].
+//! [`Version::stored`]. Whether a fact counts is [`counts`], for every
+//! reader.
 
 use std::{collections::HashMap, sync::Arc};
 
 use thiserror::Error;
 
 use crate::{
-    graph::Subject,
-    id::RelationId,
+    graph::{Subject, Subjectset},
+    id::{NamespaceId, RelationId},
     namespace::{Constraint, Namespace},
     revision::Revision,
 };
 
 /// The epoch of each relation a namespace version declares: the revision
-/// it was last declared at. A fact counts only when its relation has an
-/// epoch and its span opened at or after it.
+/// it was last declared at.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Epochs(HashMap<RelationId, Revision>);
 
@@ -36,10 +36,7 @@ impl Epochs {
         self.0.contains_key(&relation)
     }
 
-    /// Whether a fact under `relation` whose span opened at `written`
-    /// counts: the relation is declared, and the span opened at or after
-    /// its epoch.
-    pub fn counts(&self, relation: RelationId, written: Revision) -> bool {
+    fn covers(&self, relation: RelationId, written: Revision) -> bool {
         self.epoch(relation).is_some_and(|epoch| written >= epoch)
     }
 
@@ -174,10 +171,34 @@ impl Version {
         self.epochs.declares(relation)
     }
 
-    /// See [`Epochs::counts`].
-    pub fn counts(&self, relation: RelationId, written: Revision) -> bool {
-        self.epochs.counts(relation, written)
+    pub fn epochs(&self) -> &Epochs {
+        &self.epochs
     }
+}
+
+/// Whether the fact binding `subject` to `set`, its span opened at
+/// `written`, counts: every relation it refers to, the one it's stored
+/// under and a subjectset subject's, is declared with an epoch at or before
+/// `written`.
+///
+/// `epochs` gives a namespace's epochs at the revision judged, `None` when
+/// it has no version then. It's asked only for what the answer still
+/// depends on, and its first error is returned.
+pub fn counts<'a, E>(
+    set: &Subjectset,
+    subject: &Subject,
+    written: Revision,
+    mut epochs: impl FnMut(NamespaceId) -> Result<Option<&'a Epochs>, E>,
+) -> Result<bool, E> {
+    let mut covered = |set: &Subjectset| {
+        let epochs = epochs(set.resource.namespace)?;
+        Ok(epochs.is_some_and(|epochs| epochs.covers(set.relation, written)))
+    };
+    Ok(covered(set)?
+        && match subject {
+            Subject::Subjectset(subject) => covered(subject)?,
+            Subject::Identity(_) | Subject::ResourceMember(_) => true,
+        })
 }
 
 /// Why [`Version::stored`] refused what a store read back.

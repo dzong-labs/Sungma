@@ -10,7 +10,7 @@ use sungma::{
     version::Version,
 };
 
-use super::{BoxFuture, Closure, ClosureError, MAX_DEPTH, counted, ruled};
+use super::{BoxFuture, Closure, ClosureError, MAX_DEPTH, holding, ruled};
 use crate::{
     decision::{Decision, Outcome, SEMANTICS},
     store::{FactReader, NamespaceReader},
@@ -246,12 +246,22 @@ impl<'a, T: NamespaceReader + Sync, F: FactReader + Sync> Closure<'a, T, F> {
                         resource: set.resource.clone(),
                         relation: *factset,
                     };
-                    let targets = match self.fact_targets(factset, version, *computed).await {
+                    let mut versions = holding(factset, version);
+                    let judging = self.fact_targets(factset, *computed, &mut versions);
+                    let targets = match judging.await {
                         Ok(targets) => targets,
                         Err(error) => return Ok(Unknown(error)),
                     };
-                    any(targets, move |(cited, target)| async move {
-                        let found = self.contains_at(target, None, subject, path).await?;
+                    let versions = &versions;
+                    any(targets, move |judged| async move {
+                        let (cited, target) = match judged {
+                            Ok(judged) => judged,
+                            Err(error) => return Ok(Unknown(error)),
+                        };
+                        let known = versions
+                            .get(&target.resource.namespace)
+                            .and_then(Option::as_ref);
+                        let found = self.contains_at(target, known, subject, path).await?;
                         Ok(found.map(|proof| {
                             P::cite(
                                 || Fact {
@@ -308,39 +318,54 @@ impl<'a, T: NamespaceReader + Sync, F: FactReader + Sync> Closure<'a, T, F> {
     async fn contains_this<P: Proof>(
         &self,
         set: &Subjectset,
-        version: &Version,
+        version: &Arc<Version>,
         subject: &Subject,
         path: Option<&Path<'_>>,
     ) -> Walk<P> {
         let direct = match self.facts.written(set, subject, self.revision).await {
-            Ok(Some(written)) if version.counts(set.relation, written) => {
-                return Ok(Holds(P::fact(|| Fact {
-                    subjectset: set.clone(),
-                    subject: subject.clone(),
-                })));
+            Ok(Some(written)) => {
+                let mut versions = holding(set, version);
+                match self.counts(set, subject, written, &mut versions).await {
+                    Ok(true) => {
+                        return Ok(Holds(P::fact(|| Fact {
+                            subjectset: set.clone(),
+                            subject: subject.clone(),
+                        })));
+                    }
+                    Ok(false) => Fails,
+                    Err(error) => Unknown(error),
+                }
             }
-            Ok(_) => Fails,
+            Ok(None) => Fails,
             Err(error) => Unknown(error),
         };
         let nested = match self.facts.subjectsets(set, self.revision).await {
             Ok(nested) => {
-                any(
-                    counted(nested, version, set.relation),
-                    move |nested| async move {
-                        let found = self
-                            .contains_at(nested.clone(), None, subject, path)
-                            .await?;
-                        Ok(found.map(|proof| {
-                            P::cite(
-                                || Fact {
-                                    subjectset: set.clone(),
-                                    subject: Subject::Subjectset(nested),
-                                },
-                                proof,
-                            )
-                        }))
-                    },
-                )
+                any(nested, move |(nested, written)| async move {
+                    // Before judging the fact, so a cycle reads nothing.
+                    if path.is_some_and(|path| path.holds(&nested)) {
+                        return Ok(Fails);
+                    }
+                    let namespace = nested.resource.namespace;
+                    let pointing = Subject::Subjectset(nested.clone());
+                    let mut versions = holding(set, version);
+                    match self.counts(set, &pointing, written, &mut versions).await {
+                        Ok(true) => {}
+                        Ok(false) => return Ok(Fails),
+                        Err(error) => return Ok(Unknown(error)),
+                    }
+                    let known = versions.get(&namespace).and_then(Option::as_ref);
+                    let found = self.contains_at(nested, known, subject, path).await?;
+                    Ok(found.map(|proof| {
+                        P::cite(
+                            || Fact {
+                                subjectset: set.clone(),
+                                subject: pointing,
+                            },
+                            proof,
+                        )
+                    }))
+                })
                 .await?
             }
             Err(error) => Unknown(error),

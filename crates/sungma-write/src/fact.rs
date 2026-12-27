@@ -2,11 +2,13 @@
 //! insert, kept here so each store applies the same ones. See
 //! `docs/specs/one-timeline.md`.
 
+use std::convert::Infallible;
+
 use sungma::{
     graph::{Fact, Subject, Subjectset},
     id::NamespaceId,
     revision::Revision,
-    version::{Constraints, Epochs},
+    version::{self, Constraints, Epochs},
 };
 
 use crate::store::{FactWrite, FactWriteError};
@@ -47,12 +49,18 @@ pub fn check_inserts<'v>(
 }
 
 /// Whether inserting `fact` opens a new span. `open` is the revision that
-/// wrote the fact's open span, `None` when it has none, and `latest` is
-/// the epochs of its namespace's latest version. An open span written
-/// before its relation's epoch doesn't count, so it closes and a new one
-/// opens.
-pub fn opens_span(fact: &Fact, open: Option<Revision>, latest: Option<&Epochs>) -> bool {
+/// wrote the fact's open span, `None` when it has none, and `latest` gives
+/// the epochs of a namespace's latest version. An open span that doesn't
+/// count, by [`version::counts`], closes and a new one opens.
+pub fn opens_span<'v>(
+    fact: &Fact,
+    open: Option<Revision>,
+    latest: impl Fn(NamespaceId) -> Option<&'v Epochs>,
+) -> bool {
     open.is_none_or(|written| {
-        !latest.is_some_and(|epochs| epochs.counts(fact.subjectset.relation, written))
+        let Ok(counts) = version::counts(&fact.subjectset, &fact.subject, written, |namespace| {
+            Ok::<_, Infallible>(latest(namespace))
+        });
+        !counts
     })
 }

@@ -44,7 +44,7 @@ The proposed mechanism for ideas 1, 4 and 5 is in [[one-timeline]].
 
 ### 1. A relation epoch keeps orphaned facts from resurrecting
 
-The epoch exists for one purpose: when a later namespace version re-declares a dropped relation, the facts orphaned by the drop must not come back to life. Without it, re-adding `owner` in `file` v3 would revive every `owner` fact orphaned by v2, restoring facts that were dropped. A namespace version that drops a relation leaves the facts stored under it in place. Under that version they count as nonexistent, because the relation is undeclared there. Each namespace version records, for each relation, the revision at which it was last declared: its epoch. Evaluation counts a fact only if its span covers the revision and its `written` revision is at or after the relation's epoch in the namespace version the snapshot selects.
+The epoch exists for one purpose: when a later namespace version re-declares a dropped relation, the facts orphaned by the drop must not come back to life. Without it, re-adding `owner` in `file` v3 would revive every `owner` fact orphaned by v2, restoring facts that were dropped. A namespace version that drops a relation leaves the facts stored under it in place. Under that version they count as nonexistent, because the relation is undeclared there. Each namespace version records, for each relation, the revision at which it was last declared: its epoch. Evaluation counts a fact only if its span covers the revision and its `written` revision is at or after the epoch of every relation it refers to, each in the namespace version the snapshot selects.
 
 - Re-adding a dropped relation in a later version moves its epoch, so older facts under it stay dead and old facts don't resurrect.
 - A replay or expand at an earlier revision reads the earlier version and its epoch, so the facts are valid there.
@@ -53,7 +53,7 @@ The epoch exists for one purpose: when a later namespace version re-declares a d
 - Every reader of the graph applies the same epoch filter: Check, Expand, Read, Watch and dumps. A reader that skips it shows orphans as live.
 - The eager alternative closes the orphans' spans in the namespace write. It gives the same visible facts at every revision and needs no reader filter, but the write costs as much as there are orphans.
 - This replaces the namespace-write half of idea 4, which refuses a namespace write that strands live facts. It depends on idea 5: `replay` reads the namespaces of the decision's revision ([[namespace-writes-wait-on-namespace-versioning]]).
-- **Sungma: done.** Each `Version` keeps an epoch per relation, and `crates/sungma-check/src/closure` counts a fact only when its version declares the relation and the fact was written at or after the epoch.
+- **Sungma: done.** Each `Version` keeps an epoch per relation, and `crates/sungma-check/src/closure` counts a fact only when every relation it refers to is declared and the fact was written at or after that relation's epoch. Until [#168](https://github.com/dzong-labs/Sungma/issues/168) it tested only the relation a fact is stored under; [[why-relations-need-epochs]] has the reasons for both.
 - Source: decided in conversation on 2026-10-04. It departs from Kingo's `docs/decisions/preventing-drift-between-facts-and-theories.md`, which refuses the namespace write, and keeps that decision's rule that facts carry no namespace version.
 
 ### 4. Fact/namespace drift is prevented at write time

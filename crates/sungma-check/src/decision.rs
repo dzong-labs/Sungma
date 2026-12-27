@@ -13,7 +13,7 @@ use sungma::{
 pub struct Semantics(pub u32);
 
 /// The evaluation rules this build decides by.
-pub const SEMANTICS: Semantics = Semantics(1);
+pub const SEMANTICS: Semantics = Semantics(2);
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Outcome {

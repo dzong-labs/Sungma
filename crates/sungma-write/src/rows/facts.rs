@@ -11,6 +11,7 @@ use sungma::{
     graph::{Fact, Subject},
     id::NamespaceId,
     revision::Revision,
+    version::Epochs,
 };
 use sungma_schema::{
     facts, head,
@@ -42,17 +43,17 @@ impl From<Failure> for FactWriteError {
 /// epoch is later than the write, so inserting it again changes nothing. A
 /// span opened and closed within the batch covers no revision, so it isn't
 /// stored.
-fn fold(
+fn fold<'v>(
     fact: &Fact,
     inserts: &[bool],
     open: Option<Revision>,
-    latest: Option<&sungma::version::Epochs>,
+    latest: impl Fn(NamespaceId) -> Option<&'v Epochs>,
 ) -> (bool, bool) {
     let (mut closed, mut opened) = (false, false);
     for &insert in inserts {
         let before = open.filter(|_| !closed);
         if insert {
-            if !opened && opens_span(fact, before, latest) {
+            if !opened && opens_span(fact, before, &latest) {
                 closed |= before.is_some();
                 opened = true;
             }
@@ -144,12 +145,7 @@ where
             let seen =
                 facts::read_pointer(&self.reader, &fact.subjectset, &fact.subject, strong).await?;
             let open = seen.flatten();
-            let change = fold(
-                fact,
-                &inserts,
-                open,
-                epochs(fact.subjectset.resource.namespace),
-            );
+            let change = fold(fact, &inserts, open, epochs);
             changes.push((fact, seen, change));
         }
         let count = 1

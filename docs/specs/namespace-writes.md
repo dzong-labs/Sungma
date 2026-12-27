@@ -26,7 +26,7 @@ There are three:
 
 - **Create** stores the first version of a namespace that has no latest version. Creating a namespace that has one is refused.
 - **Write a new version** stores the next version of a namespace that has a latest version. The latest version's span closes at the new version's revision.
-- **Retire** closes the latest version's span and stores no new version. From then on the namespace declares no relations, so every fact under it is an [[orphaned-fact]]. A retired namespace can be created again.
+- **Retire** closes the latest version's span and stores no new version. From then on the namespace declares no relations, so every fact that refers to one of them is an [[orphaned-fact]], whichever namespace the fact is in. A retired namespace can be created again.
 
 Each version keeps an [[epoch]] for each [[relation]] it declares. A relation that carries over to a new version keeps its epoch. A relation the new version adds or brings back gets the new version's revision as its epoch. Creating a namespace again after it was retired brings every relation back. [One timeline](one-timeline.md#retiring-a-namespace) walks through a sample.
 
@@ -76,7 +76,7 @@ Dropping a relation empties it everywhere, including in other namespaces that re
 4. Of two writes based on the same version, exactly one succeeds.
 5. A read at a revision between two versions sees the earlier one.
 6. A relation that carries over to a new version keeps its epoch. A relation one version drops and a later version brings back gets the later version's revision as its epoch.
-7. After a retirement, every fact under the namespace counts as nonexistent, and a replay at a revision before the retirement still sees those facts.
+7. After a retirement, every fact that refers to one of the namespace's relations counts as nonexistent, including facts in other namespaces, and a replay at a revision before the retirement still sees those facts.
 8. After the namespace is created again, facts from before its retirement still count as nonexistent, and a fact written again after it counts.
 9. A document that fails any check stores nothing.
 10. A namespace write reads no fact. A store that fails every fact read doesn't fail the write.

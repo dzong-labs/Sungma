@@ -65,10 +65,11 @@ pub enum FactWriteError {
 /// An insert is refused unless the latest namespace versions declare the
 /// fact's relation and, for a subjectset subject, the subject's relation,
 /// and one of the fact's relation's constraints admits its subject.
-/// Inserting a fact whose stored span was written before its relation's
-/// epoch closes that span and opens a new one, so a grant asserted again
-/// after its relation comes back counts. [`crate::fact`] has both rules,
-/// for every store to apply. See `docs/specs/one-timeline.md`.
+/// Inserting a fact whose stored span was written before the epoch of a
+/// relation it refers to closes that span and opens a new one, so a grant
+/// asserted again after a relation of that name is introduced counts.
+/// [`crate::fact`] has both rules, for every store to apply. See
+/// `docs/specs/one-timeline.md`.
 pub trait FactWriter {
     /// Applies `writes` atomically and returns the revision they're stamped
     /// with, or refuses them all and stores nothing.

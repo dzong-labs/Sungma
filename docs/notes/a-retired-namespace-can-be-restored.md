@@ -11,6 +11,8 @@ cites:
   - "[[fact]]"
   - "[[sungma-authorization]]"
   - "[[privileged-relations-need-a-recent-sign-in]]"
+  - "[[one-timeline]]"
+  - "[[why-relations-need-epochs]]"
 ---
 
 # A retired namespace can be restored
@@ -32,7 +34,7 @@ The same works one level down. Restoring a relation that a version dropped keeps
 
 Sungma's own facts are about a creation of a namespace, not its name, as [[sungma-authorization]] describes under names and creations. Restore resumes the old creation, such as `billing@40`, so the facts about who managed it apply again. Recreate starts a new creation, which no old fact mentions. The difference between restore and recreate is exactly whether the past comes back.
 
-Facts in other namespaces that point into the restored one come back too, if they record their subject's epoch as the authorization spec proposes. A fact such as `file:secret#viewer@billing:acct-42#member` recorded the old epoch, so it counts again once that epoch is back.
+Facts in other namespaces that point into the restored one come back too. A fact such as `file:secret#viewer@billing:acct-42#member` counts when it was written at or after the epoch of `billing`'s `member`, so it counts again once the old epoch is back.
 
 ## Restoring facts
 
@@ -51,3 +53,4 @@ Restoring facts writes them again, so each one passes the same guard as any fact
 1. **A name created again since.** Restore works while nothing has replaced the name. If someone recreated `billing` since, the old creation still exists, but a name has only one current creation. Either the restore is refused, or the new creation must be retired first.
 2. **Restoring to an earlier version.** Whether restore only brings back the last version before retirement, or any earlier version with the epochs it had then.
 3. **Facts retired before the retirement.** Restore brings back what counted at the moment of retirement. Facts retired earlier stay retired, which matches the timeline, but the spec should say so plainly.
+4. **Facts about a relation in between.** `member` has epoch 10 and is retired at 20. Another `member` is introduced at 30, a fact that refers to it is written at 31, and it's retired at 40. Restoring the first `member` brings epoch 10 back, and 31 is after 10, so the fact would count for a relation it never referred to. Comparing with where the relation's life ended, as well as where it began, would tell them apart.

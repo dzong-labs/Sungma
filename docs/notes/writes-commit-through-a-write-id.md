@@ -24,7 +24,7 @@ The table holds these items:
 
 - **Spans.** A fact holds over one or more [[span]]s, each an interval of revisions. A span is one item. It records the revision that wrote it, and the revision that retired it once it closes. A span is never removed.
 - **Fact pointers.** Each fact has one pointer item. It records which of the fact's spans is open, if any. Every write to a fact is conditioned on its pointer, so two writers can't both open a span for one fact.
-- **Namespace entries.** Each namespace version is one entry item, keyed by the revision it opens at. A version records an [[epoch]] for each relation it declares: the revision from which facts under that relation count. A version that adds a relation, or declares a dropped one again, sets its epoch to the version's own revision.
+- **Namespace entries.** Each namespace version is one entry item, keyed by the revision it opens at. A version records an [[epoch]] for each relation it declares: the revision from which facts that refer to that relation count. A version that adds a relation, or declares a dropped one again, sets its epoch to the version's own revision.
 - **The namespace's latest item.** Each namespace has one item that holds a copy of its newest entry. Every namespace write overwrites it in place. A fact write reads it to judge the fact against the namespace.
 - **The head.** One item that holds the latest write's revision.
 
