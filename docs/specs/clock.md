@@ -12,7 +12,7 @@ cites:
 
 # The clock
 
-A writer reads the [[revision-clock]] through the `Clock` port of [bounded-clock](https://github.com/dzong-labs/bounded-clock), a crate of its own, which Sungma takes as a Git dependency pinned to a commit in `Cargo.toml`. bounded-clock's [clock spec](https://github.com/dzong-labs/bounded-clock/blob/main/docs/specs/clock.md) specifies the port, its faults and its clocks, and its tests check them. This spec says how Sungma uses it. [[one-timeline]] orders facts and namespaces on the revisions it gives.
+A writer reads the [[revision-clock]] through the `Clock` port of [bounded-clock](https://github.com/dzong-labs/bounded-clock), a crate of its own, which Sungma takes as a Git dependency pinned to a release tag in `Cargo.toml`. bounded-clock's [clock spec](https://github.com/dzong-labs/bounded-clock/blob/main/docs/specs/clock.md) specifies the port, its faults and its clocks, and its tests check them. This spec says how Sungma uses it. [[one-timeline]] orders facts and namespaces on the revisions it gives.
 
 ## Revisions
 
@@ -22,7 +22,7 @@ A write:
 
 1. Takes `stamped = now()`.
 2. Writes at `stamped.latest`.
-3. Waits with `wait(stamped.latest)`, which resolves once the clock's `earliest` is past the stamp.
+3. Waits with `wait(stamped)`, which resolves once the clock's `earliest` is past the stamp.
 4. Acknowledges, returning the [[revision-token]] for the stamp.
 
 Actual time is not yet past the stamp when it is taken, and is past it once the wait resolves. A write that starts after the acknowledgement therefore stamps a later revision, on any node. Writes that overlap are ordered by their revisions, but a read can run before an earlier-stamped write is stored; see [Overlapping writes](#overlapping-writes).
@@ -34,7 +34,7 @@ The clock knows nothing of writes. The writer ports call it inside a commit, and
 ## Writers
 
 - A writer whose reading is at or behind the table's head waits until its clock is past the head, and tries again. It does the same when another writer moved the head first.
-- A clock fault refuses the write, which fails with the fault. The node stamps nothing until its clock recovers.
+- A clock fault fails the write with the fault. While stamping, that refuses the write; while waiting out the stamp, after the commit, the write is stored but not acknowledged. The node stamps nothing until its clock recovers.
 - The binaries stamp with bounded-clock's `DevClock`, a counter, started after the head the table holds, so a restarted writer doesn't reuse a revision already committed.
 
 ## Overlapping writes
@@ -62,3 +62,4 @@ The clock's own properties are bounded-clock's to test. Sungma's tests cover its
 
 1. A writer whose clock is behind the head lands its write after every earlier one, and a writer opened on a table starts after its head.
 2. A write through a clock that faults fails, and Write answers it with a bad gateway.
+3. A write is acknowledged only once the clock's `earliest` is past its stamp. A fault during that wait fails the write but leaves it stored.

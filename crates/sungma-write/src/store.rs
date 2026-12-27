@@ -46,7 +46,8 @@ pub enum FactWriteError {
     /// splits it.
     #[error("a write of {rows} rows is more than one write holds, {most}")]
     TooLarge { rows: usize, most: usize },
-    /// The clock can't give a revision it trusts.
+    /// The clock can't give a revision it trusts. When it faults during the
+    /// commit-wait, the write is already stored.
     #[error(transparent)]
     Clock(#[from] ClockFault),
     #[error(transparent)]
@@ -72,7 +73,8 @@ pub enum FactWriteError {
 /// `docs/specs/one-timeline.md`.
 pub trait FactWriter {
     /// Applies `writes` atomically and returns the revision they're stamped
-    /// with, or refuses them all and stores nothing.
+    /// with. A refusal stores nothing, but a clock fault during the
+    /// commit-wait fails the call with the writes stored.
     fn write(
         &self,
         writes: &[FactWrite],
@@ -118,7 +120,8 @@ pub enum NamespaceWriteError {
     /// more namespaces than one write can check.
     #[error("a write of {rows} rows is more than one write holds, {most}")]
     TooLarge { rows: usize, most: usize },
-    /// The clock can't give a revision it trusts.
+    /// The clock can't give a revision it trusts. When it faults during the
+    /// commit-wait, the write is already stored.
     #[error(transparent)]
     Clock(#[from] ClockFault),
     #[error(transparent)]
@@ -134,7 +137,8 @@ pub enum NamespaceWriteError {
 /// reads or rewrites facts.
 pub trait NamespaceWriter {
     /// Applies `write` to `namespace` atomically and returns the revision it's
-    /// stamped with, or refuses it and stores nothing.
+    /// stamped with. A refusal stores nothing, but a clock fault during the
+    /// commit-wait fails the call with the write stored.
     fn write_namespace(
         &self,
         namespace: NamespaceId,

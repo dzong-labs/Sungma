@@ -34,7 +34,8 @@
 //!   its problems, names included, so it lists them all in one reply, and
 //!   so is a version naming a relation another namespace doesn't declare,
 //!   or a fact whose subject its relation's constraints don't admit.
-//! - 502: the store or the clock failed.
+//! - 502: the store or the clock failed. The write may still be stored, as
+//!   when the clock faults during the commit-wait.
 //! - 500: one of Sungma's limits, such as running out of ids.
 
 use std::sync::Arc;

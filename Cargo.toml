@@ -11,7 +11,7 @@ license = "Apache-2.0"
 [workspace.dependencies]
 aws-sdk-dynamodb = { version = "1.130.0", default-features = false, features = ["behavior-version-latest", "default-https-client", "rt-tokio"] }
 axum = "0.8.9"
-bounded-clock = { version = "0.1.0", git = "https://github.com/dzong-labs/bounded-clock", rev = "cf5ae43c95fad08e7822f03b91dbd0bf31420591" }
+bounded-clock = { version = "0.1.1", git = "https://github.com/dzong-labs/bounded-clock", tag = "v0.1.1" }
 http-body-util = "0.1.5"
 parking_lot = "0.13.0"
 proptest = "1.11.0"

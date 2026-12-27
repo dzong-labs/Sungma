@@ -40,7 +40,7 @@ What Sungma has built and what comes next. The open items are the plan for the n
 
 ## Deferred
 
-- The clock's own work, such as a ClockBound clock and a soak test against a reference clock, is on [bounded-clock's roadmap](https://github.com/dzong-labs/bounded-clock/blob/main/ROADMAP.md).
+- The clock's own work, such as a soak test against a reference clock, is on [bounded-clock's roadmap](https://github.com/dzong-labs/bounded-clock/blob/main/ROADMAP.md).
 
 ## Not planned
 
