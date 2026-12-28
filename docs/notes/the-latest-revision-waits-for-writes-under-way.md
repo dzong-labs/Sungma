@@ -15,7 +15,7 @@ cites:
 
 # The latest revision waits for writes under way
 
-A proposal. It changes how [Writes take their order from the clock](writes-take-their-order-from-the-clock.md) raises the latest revision, and what follows from that. [What changes elsewhere](#what-changes-elsewhere) lists it.
+A proposal. It says how the latest revision in [Writes take their order from the clock](writes-take-their-order-from-the-clock.md) is raised.
 
 ## The problem
 
@@ -165,7 +165,6 @@ A copy of the data still has to have everything up to a revision before it answe
 
 ## What changes elsewhere
 
-- **[Writes take their order from the clock](writes-take-their-order-from-the-clock.md):** a write no longer raises the latest revision to its own once stored, since an earlier write may be under way. The overlap that [Reads](writes-take-their-order-from-the-clock.md#reads) accepts goes away. Storing a fact's rows gets one condition, that the writer is on the list. The wait for the latest revision takes the place of `wait(stamped)`. In its tests, a write at 95 stored after one at 100 now keeps the latest revision below 95 until then, and a dead writer delays the acknowledgements of others, up to the limit.
 - **[Writes commit through a write id](writes-commit-through-a-write-id.md):** such a write takes its revision at its commit, and is under way from then until the commit is settled, not while its items are being stored. The commit checks the list of writers.
 - **[Write order](../specs/write-order.md#overlapping-writes):** it accepts that two reads at one revision can differ, and turns down waiting for writes in flight because nothing can know that a write exists while it sits in a socket. The writer that sent it knows. A write is acknowledged once the latest revision has reached it, not after `wait(stamped)` alone.
 
