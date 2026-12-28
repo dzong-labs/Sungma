@@ -118,18 +118,14 @@ So no fact write is refused because another was stored first. Once it is stamped
 
 ## Who may publish
 
-A closed number that is too high lets the latest revision pass a write under way, and nothing catches it. So publishing one is guarded like everything else in Sungma, by a [[subjectset]]: the publishers, `sungma.root:sungma#publisher`.
+A closed number that is too high lets the latest revision pass a write under way, and nothing catches it. So only the write service may join the list, publish a number, raise the latest revision or remove a writer.
 
-- **To join,** a process proves who it is with a token of its own, and has to be in that subjectset. Its place on the list holds its identity.
-- **A number names the id of a writer,** and counts only when it comes from the identity in that writer's place. Whatever takes the number in checks this. One that fails is ignored, and recorded as an event. Replicas of one service may share an identity, and this doesn't tell those apart.
-- **Only writers raise the latest revision and remove a writer,** so both take a publisher too. A reader takes the latest revision only from the store or from a publisher.
-- **The right is evaluated at the latest revision,** which can always be read at, so a halt in raising it can't keep a new writer from joining. It is evaluated again every so often. A writer found not to be a member is removed. When there is no answer, a new one can't join. When that is because the replica itself is broken, one already on the list fails its readiness check, so that whatever runs the replicas takes it out of service. It takes no new writes, settles those under way, and leaves the list. It can join again once the right can be evaluated.
-- **Only setup adds and retires publishers,** and it never leaves none. If an admin could, one who retired the last would stop every write for good, since writing the fact back takes a publisher.
-- **Setup joins the list like any writer, each time it runs.** Its right to do so comes from the host it runs on, not from the subjectset, so it works when there are no publishers or their facts can't be read. It raises the latest revision to its own facts before it leaves, so the first writer to join finds itself a publisher.
+- **The right is a [[subjectset]],** `sungma.root:sungma#publisher`, and the write service's identity is in it. All its replicas have that one identity, by client credentials, so adding replicas changes no facts. They trust one another.
+- **Whatever takes a number in checks that it came from a publisher.** One that didn't is ignored, and recorded as an event. The same goes for a reader that is told the latest revision by anything but the store.
+- **The database's accounts are as narrow,** since a process that can change the list, the numbers or the latest revision directly passes these checks by.
+- **A replica that is broken, and can't have its right evaluated, fails its readiness check,** so that whatever runs the replicas takes it out of service. It takes no new writes, settles those under way, and leaves the list.
 
-A process that can change the database directly passes all of this by, so the database's own accounts have to be as narrow: only publishers and setup can change the list, the numbers and the latest revision. When a publisher is retired, its database account goes too.
-
-Publishers trust one another. These checks keep everybody else out, and don't stop a publisher that is taken over: it can change another's number in the database, or set the latest revision too high. That is worse than a false fact, which can be retired, because the latest revision never goes down again.
+Setup stores facts as well, so it joins the list like any writer each time it runs, and raises the latest revision to its own facts before it leaves. Its right to do so comes from the host it runs on.
 
 ## What it needs from the store
 
@@ -172,7 +168,7 @@ A copy of the data still has to have everything up to a revision before it answe
 - **[Writes commit through a write id](writes-commit-through-a-write-id.md):** such a write takes its revision at its commit, and is under way from then until the commit is settled, not while its items are being stored. The commit checks the list of writers.
 - **[Write order](../specs/write-order.md#overlapping-writes):** it accepts that two reads at one revision can differ, and turns down waiting for writes in flight because nothing can know that a write exists while it sits in a socket. The writer that sent it knows. A write is acknowledged once the latest revision has reached it, not after `wait(stamped)` alone.
 
-- **[Sungma's own authorization](../specs/sungma-authorization.md):** `sungma.root` gets a relation `publisher`, which admits only identities. The base facts name the first ones. No endpoint writes it, only setup, so it is an exception among the relations of the root. Setup run again joins the list of writers.
+- **[Sungma's own authorization](../specs/sungma-authorization.md):** `sungma.root` gets a relation `publisher`, and the base facts put the write service in it. Who may change that is for the spec to say. Setup joins the list of writers.
 
 ## Prior art
 
@@ -197,13 +193,11 @@ A copy of the data still has to have everything up to a revision before it answe
 12. A writer goes on publishing with a write it can never settle. The others' writes are acknowledged again within the same time.
 13. A process stops hearing the others' numbers. It removes no writer that is well, and the latest revision goes on rising by the copies in the database.
 14. The store refuses a write every time. The write ends at the first refusal, and holds nothing up.
-15. A caller that isn't a publisher can't join, publish a number, or change the latest revision. A number from another identity than the one in the writer's place is ignored. Each try has an event.
-16. A writer that is no longer a publisher is removed, and what it sends after that is refused.
-17. One broken replica can't have its right to publish evaluated, and the others can. Its readiness check fails, it stamps nothing more, and it leaves the list once nothing is under way. The others go on.
-18. A request to join is sent twice, and the second arrives after the writer was removed. The writer stays removed, and a write it stamped before is refused.
-19. A write is stamped, its writer is removed and joins again, and the write is sent only then. It is refused.
-20. Setup runs while writers run, and stalls after it stamps. The latest revision doesn't pass its facts until they are stored or never can be.
-21. The last publisher can't be retired. With the publishers' facts unreadable, setup can still write them.
+15. A caller that isn't a publisher can't join, publish a number, or change the latest revision. Each try has an event.
+16. One broken replica can't have its right to publish evaluated, and the others can. Its readiness check fails, it stamps nothing more, and it leaves the list once nothing is under way. The others go on.
+17. A request to join is sent twice, and the second arrives after the writer was removed. The writer stays removed, and a write it stamped before is refused.
+18. A write is stamped, its writer is removed and joins again, and the write is sent only then. It is refused.
+19. Setup runs while writers run, and stalls after it stamps. The latest revision doesn't pass its facts until they are stored or never can be.
 
 ## Open
 
@@ -211,4 +205,3 @@ A copy of the data still has to have everything up to a revision before it answe
 2. **How often writers publish, and how long the limit is.** The limit has to be longer than publishing takes and than the clock's uncertainty, or writers that are well are removed over and over. The first sets how long an acknowledgement takes, against the cost of publishing. The second sets how long one writer can hold the others up, against removing one that was only slow.
 3. **How readers hear of the latest revision,** apart from asking the store.
 4. **A development clock.** The argument rests on readings that bound actual time. `DevClock` is a counter, so it holds for one writer only.
-5. **When no writer's right to publish can be evaluated.** Bad data in the publishers' facts would do that. No replica is broken then, and if all of them left, writes would halt. Proposed: those already on the list stay, and an alarm is raised. Setup then repairs the facts. It has to be soon, since a writer that restarts meanwhile can't join. A replica has to be able to tell this from a fault of its own, for instance by whether the error names bad data.
