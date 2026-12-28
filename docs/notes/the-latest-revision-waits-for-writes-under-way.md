@@ -111,7 +111,7 @@ DynamoDB, PostgreSQL, TiKV and SQLite can do both, though not all by default. In
 ## What it gives
 
 - **Reads never wait on writes.** What is at or below the latest revision doesn't change, so a read takes no locks.
-- **Check needn't read the latest revision from the store for each check.** Each Check process can keep it in memory. One that hasn't heard of the newest uses an older one, which is closed too.
+- **Most checks needn't read the latest revision from the store.** Each Check process can keep the newest it has heard of in memory. A check whose caller gives a revision at or below that runs at it. One with no revision, or a later one, asks the store first.
 - **An acknowledged write's [[revision-token]] is never ahead of the latest revision,** though a process may not have heard of it yet.
 - **An answer at a revision can be kept for good,** since the same question at the same revision always has the same answer. A replay gives it again.
 
