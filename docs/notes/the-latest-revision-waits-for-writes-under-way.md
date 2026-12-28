@@ -121,7 +121,7 @@ A closed number that is too high lets the latest revision pass a write under way
 - **To join,** a process proves who it is with a token of its own, and has to be in that subjectset. Its place on the list holds its identity.
 - **A number counts only when it comes from the identity in that writer's place.** So a publisher can't publish for another. Whatever takes the number in checks this, and a number that fails is ignored and recorded as an event.
 - **Raising the latest revision, removing a writer and telling a reader what the latest is** take a publisher too. A reader takes the latest revision only from the store or from a publisher.
-- **The right is evaluated at the latest revision,** which can always be read at, so a halt in raising it can't keep a new writer from joining. It is evaluated again every so often. A writer found not to be a member is removed. When there is no answer, one already on the list stays, and a new one can't join.
+- **The right is evaluated at the latest revision,** which can always be read at, so a halt in raising it can't keep a new writer from joining. It is evaluated again every so often. A writer found not to be a member is removed. When there is no answer, a new one can't join, and one already on the list fails its readiness check, so that whatever runs the replicas takes it out of service. It takes no new writes, settles those under way, and leaves the list. It can join again once the right can be evaluated.
 - **Setup writes the first publishers' facts,** before any writer runs.
 
 A process that can change the database directly passes all of this by, so the database's own accounts have to be as narrow: only publishers can change the list, the numbers and the latest revision.
@@ -196,6 +196,7 @@ A copy of the data still has to have everything up to a revision before it answe
 14. The store refuses a write every time. The write ends at the first refusal, and holds nothing up.
 15. A caller that isn't a publisher can't join, publish a number, or change the latest revision. A publisher can't publish for another writer. Each try has an event.
 16. A writer that is retired from the publishers is removed, and what it sends after that is refused.
+17. A writer's right to publish can't be evaluated. Its readiness check fails, it stamps nothing more, and it leaves the list once nothing is under way. The others go on.
 
 ## Open
 
