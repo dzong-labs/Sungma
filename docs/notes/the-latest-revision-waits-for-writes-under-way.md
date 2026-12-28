@@ -22,7 +22,7 @@ Two writes overlap. One is stamped 1 and the other 2, and 2 is stored first. If 
 
 Only the writer that stamped it knows. So the latest revision has to stay below 1 until the write at 1 is stored, or never can be. Then it goes straight to 2.
 
-A revision is **closed** once every write stamped at or before it is stored or never will be. The rule is that the latest revision is always closed. Check's readers assume it, and it is what makes a [[snapshot]] complete and fixed.
+A revision is **closed** when no write will be stored at or before it from then on, whether it is already under way or not yet made. The rule is that the latest revision is always closed. Check's readers assume it, and it is what makes a [[snapshot]] complete and fixed.
 
 This doesn't put writes in order. They are stored in any order, and none waits for another to be stored. Only the latest revision waits, and the acknowledgements with it.
 
@@ -86,6 +86,8 @@ A writer that joins while step 2 runs may be missed. It stamps after it joins, s
 
 Its number stops, and holds the latest revision back. Once its expiry has passed, by the `earliest` of the clock of whichever process finds it, that process removes the writer's place, on condition that the expiry hasn't been renewed.
 
+Nothing halts meanwhile. Reads go on at the latest revision, and the other writers go on storing. Only acknowledgements wait, until the writer is removed and the latest revision is next raised.
+
 The writer may only have been slow, or one of its writes may be stuck in a socket. The check in step 2 of [a write](#a-write) then fails, and nothing is stored. All its writes under way fail with it, and trying again is a new write with a new stamp.
 
 So no write is refused because another was stored first. One is refused only when its writer went silent for longer than its expiry.
@@ -97,7 +99,7 @@ So no write is refused because another was stored first. One is refused only whe
 - **An acknowledged write's [[revision-token]] is never ahead of the latest revision,** though a process may not have heard of it yet.
 - **An answer at a revision can be kept for good,** since the same question at the same revision always has the same answer. A replay gives it again.
 
-A copy of the data still has to have everything up to a revision before it answers there. An eventually consistent read doesn't show whether it does ([#331](https://github.com/dzong-labs/Sungma/issues/331)).
+A copy of the data still has to have everything up to a revision before it answers there. An eventually consistent read doesn't show whether it does ([#331](https://github.com/dzong-labs/Sungma/issues/331)). A copy fed by one ordered stream can know, if the latest revision is sent down the same stream, after the writes it covers.
 
 ## What it costs
 
