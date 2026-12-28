@@ -50,7 +50,7 @@ If A had died at 125, its 109 would hold the latest revision there until A is ta
 ### A write
 
 1. The writer takes the stamp when the write arrives, `stamped = now()`, and puts the write on its list under way. The two are one step, so that no closed number is worked out between them. The write's revision is `stamped.latest`, and it keeps that whatever happens next.
-2. It stores the items at that revision, in one transaction that also checks that the writer is still on the list of writers.
+2. It stores the items at that revision, in one transaction, on condition that the writer is still on the list of writers.
 3. Once the store says the items are stored, it takes the write off its list under way. If the store doesn't answer, the write may or may not be stored, so it stays on the list until the writer finds out.
 4. It acknowledges once the latest revision has reached the write's own. The writer's own number gets there only when its clock's `earliest` is past the stamp, so this takes in commit-wait, and there is one wait.
 
@@ -58,16 +58,13 @@ If A had died at 125, its 109 would hold the latest revision there until A is ta
 
 It is just below the lower of two revisions: the lowest one on the writer's list under way, and the `earliest` of its clock. Any write it stamps later is at or after that `earliest`. The number only goes up.
 
-A writer publishes it every so often, whether or not it has anything to write.
+A writer publishes it every so often, with an expiry, whether or not it has anything to write. Any means of sharing it between services will do, the database included. A number that arrives late or gets lost does no harm: an older one is only lower, and with none at all the latest revision stays where it is.
 
 ### The list of writers
 
-The lowest number means nothing if a writer is missing. So each writer has two items in the store:
+The lowest number means nothing if a writer is missing. So each writer has a place on a list, under an id made when it joins. The place changes only when the writer joins or is removed, so publishing doesn't disturb the transactions that check it.
 
-- **Its place on the list,** under an id made when it joins. It changes only when the writer joins or is removed.
-- **Its closed number and an expiry,** renewed each time it publishes.
-
-They are apart so that publishing doesn't disturb the transactions that check the first.
+The list has to be in the same database as the facts. A writer that checked it somewhere else could stall after the check, be removed, and then store its write below the latest revision. Only a condition in the transaction that stores the write rules that out.
 
 A writer joins before it stamps anything. One that leaves waits until nothing is under way, then removes its place. One that was removed joins again under a new id, so that a write it sent under the old one can't pass the check.
 
@@ -76,7 +73,7 @@ A writer joins before it stamps anything. One that leaves waits until nothing is
 Any process can do it, and several at once do no harm:
 
 1. Read the clock.
-2. Read the list of writers and their closed numbers, with consistent reads.
+2. Read the list of writers, with a consistent read, and then the newest closed number each has published. If one has published none, stop.
 3. Take the lowest number, or just below the `earliest` from step 1 if that is lower.
 4. Raise the latest revision to it, if the stored one is lower.
 
@@ -84,20 +81,20 @@ A writer that joins while step 2 runs may be missed. It stamps after it joins, s
 
 ### A writer that dies
 
-Its number stops, and holds the latest revision back. Once its expiry has passed, by the `earliest` of the clock of whichever process finds it, that process removes the writer's place, on condition that the expiry hasn't been renewed.
+Its number stops, and holds the latest revision back. Once its expiry has passed, by the `earliest` of the clock of whichever process finds it, that process removes the writer's place. If the writer was alive after all, it finds out when its next write fails, and joins again.
 
 Nothing halts meanwhile. Reads go on at the latest revision, and the other writers go on storing. Only acknowledgements wait, until the writer is removed and the latest revision is next raised.
 
-The writer may only have been slow, or one of its writes may be stuck in a socket. The check in step 2 of [a write](#a-write) then fails, and nothing is stored. All its writes under way fail with it, and trying again is a new write with a new stamp.
+The writer may only have been slow, or one of its writes may be stuck in a socket. The condition in step 2 of [a write](#a-write) then fails, and nothing is stored. This is called fencing: the writer doesn't know it was removed, so its own transaction has to stop it. All its writes under way fail with it, and trying again is a new write with a new stamp.
 
 So no write is refused because another was stored first. One is refused only when its writer went silent for longer than its expiry.
 
 ## What it needs from the store
 
-- **A conditional transaction.** The items and the check that the writer is still on the list succeed or fail together, though they are kept in different places. A removal at the same moment comes wholly before the transaction or wholly after it. Without this, a removed writer can still store a late write.
-- **Current reads** of the list of writers and their closed numbers, for whoever raises the latest revision. An old list can lack a writer that has joined.
+- **A conditional transaction.** The writer's transaction stores its items only if the writer is still on the list, though they are kept in different places. A removal at the same moment comes wholly before the transaction or wholly after it. Without this, a removed writer can still store a late write.
+- **Current reads** of the list of writers, for whoever raises the latest revision. An old list can lack a writer that has joined.
 
-DynamoDB, PostgreSQL, TiKV and SQLite can do both, though not all by default. In PostgreSQL the transaction has to lock the writer's row as it checks it, or run as serializable. A store whose conditions reach only one partition, such as Cassandra, needs another way to refuse a late write.
+DynamoDB, PostgreSQL, TiKV and SQLite can do both, though not all by default. In PostgreSQL the transaction has to lock the writer's row as it checks it, or run as serializable. A store whose conditions reach only one partition, such as Cassandra, needs another way to keep a late write out.
 
 ## What it gives
 
@@ -146,8 +143,9 @@ A copy of the data still has to have everything up to a revision before it answe
 3. A writer dies with a write under way. The latest revision passes that write once the writer is removed, and the write is refused if it arrives after.
 4. A removed writer joins again. A write it sent before it was removed is still refused.
 5. A writer joins and stamps while the latest revision is being raised, at every point in between. Its revision is above what the latest is raised to.
-6. The store never answers a write. The writer's closed number stays below it until the writer finds out what became of it.
-7. With no writes, the latest revision goes on rising.
+6. A closed number arrives late, or is lost. The latest revision stays where it is or rises less, and never passes a write under way.
+7. The store never answers a write. The writer's closed number stays below it until the writer finds out what became of it.
+8. With no writes, the latest revision goes on rising.
 
 ## Open
 
