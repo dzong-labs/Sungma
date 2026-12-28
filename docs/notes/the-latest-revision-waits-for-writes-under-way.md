@@ -56,9 +56,11 @@ If A had died at 125, its 109 would hold the latest revision there until A is ta
 
 ### A write with no answer
 
-A request times out. The write may be stored, may have been turned away, or may still be stuck in a socket. A read that finds it settles the matter. One that doesn't find it settles nothing, since the write can be stored a moment later, and the writer is still on the list, so its condition would pass.
+A request times out. The write may be stored, may have been turned away, or may still be stuck in a socket. A read that finds it settles the matter. One that doesn't find it settles nothing by itself, since the write can be stored a moment later, and the writer is still on the list, so its condition would pass.
 
 So the writer keeps the write on its list and sends the same transaction again, until it is told that the items are stored or finds them. Storing the same rows twice changes nothing. An error for one try, such as a conflict or a timeout, says nothing about the tries before it, those a client library made on its own included.
+
+Two refusals are final, because what they rest on never changes back: the writer isn't on the list of writers any more, or the namespace version the write is based on isn't the newest any more. No try can be stored after that. An earlier one may have been already, and may itself be what replaced that version, so the writer reads to see. Whatever it finds then is settled, and the write comes off the list.
 
 If the writer has to give up, it can't just forget the write. It removes its own place on the list of writers, which keeps out every try still under way, and joins again under a new id.
 
@@ -111,7 +113,7 @@ DynamoDB, PostgreSQL, TiKV and SQLite can do both, though not all by default. In
 ## What it gives
 
 - **Reads never wait on writes.** What is at or below the latest revision doesn't change, so a read takes no locks.
-- **Most checks needn't read the latest revision from the store.** Each Check process can keep the newest it has heard of in memory. A check whose caller gives a revision at or below that runs at it. One with no revision, or a later one, asks the store first.
+- **Most checks needn't read the latest revision from the store.** Each Check process can keep the newest it has heard of in memory. A check whose caller gives a revision at or below that runs at the newest one the process has heard of. One with no revision, or a later one, asks the store first, and so does a process that hasn't heard for too long.
 - **An acknowledged write's [[revision-token]] is never ahead of the latest revision,** though a process may not have heard of it yet.
 - **An answer at a revision can be kept for good,** since the same question at the same revision always has the same answer. A replay gives it again.
 
