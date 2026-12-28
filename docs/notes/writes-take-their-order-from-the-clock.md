@@ -34,7 +34,7 @@ It is wrong in four ways:
 - **It can't carry many writers.** Each round has one winner, and every other write in it loses, even when no two touch the same [[fact]]. Hundreds or thousands of writes arrive together, and nearly all of them retry until they fail. Inside one process a lock makes writes queue instead, one at a time, each holding the lock through its commit-wait.
 - **It orders writes by when they reach the database.** The [[revision-clock]] is what orders writes. A write that loses a race throws away the stamp it was given when it arrived and takes a later one.
 - **It waits more than once.** A write can wait for the head before each try, then wait again after it commits. Only the last wait is commit-wait.
-- **It contradicts the clock's spec.** [The clock](../specs/clock.md#overlapping-writes) says overlapping writes can land out of order and that Sungma accepts it. The head's condition exists to stop that.
+- **It contradicts the write order spec.** [Write order](../specs/write-order.md#overlapping-writes) says overlapping writes can land out of order and that Sungma accepts it. The head's condition exists to stop that.
 
 None of it is needed for order. Once a write is acknowledged, actual time is past its stamp, so any write that starts later gets a later stamp, on any machine. Two writes that overlap have no required order, and their stamps give them one.
 
@@ -95,7 +95,7 @@ A fact write still reads the namespaces its facts refer to, so it can refuse a f
 
 A read with no revision token reads at the latest revision. A write acknowledged before the read began is at or below it.
 
-A read at 100 can run before an overlapping write stamped 95 is stored, and a later read at 100 then gives a different answer. [The clock](../specs/clock.md#overlapping-writes) already accepts this, along with a replay that differs because of it. It can happen only with writes that weren't acknowledged when 100 was read.
+A read at 100 can run before an overlapping write stamped 95 is stored, and a later read at 100 then gives a different answer. [Write order](../specs/write-order.md#overlapping-writes) already accepts this, along with a replay that differs because of it. It can happen only with writes that weren't acknowledged when 100 was read.
 
 Reads must also see what is stored: [#331](https://github.com/dzong-labs/Sungma/issues/331) shows that eventually consistent reads can miss an acknowledged write, today and under this proposal.
 
@@ -107,7 +107,7 @@ Reads must also see what is stored: [#331](https://github.com/dzong-labs/Sungma/
 ## What changes elsewhere
 
 - **[Table](../specs/table.md):** the head, facts, writes, and the tests for races and the head.
-- **[The clock](../specs/clock.md):** the rule that a writer behind the head waits and tries again goes. A development writer still starts its counter after the latest revision.
+- **[Write order](../specs/write-order.md):** the rule that a writer behind the head waits and tries again goes. A development writer still starts its counter after the latest revision.
 - **[One timeline](../specs/one-timeline.md):** spans are worked out from rows.
 - **[Writes commit through a write id](writes-commit-through-a-write-id.md):** its commit moves the head on condition it hasn't moved, so it breaks the same way, and its claims make overlapping writes to one fact give up. Write ids are still needed for a write of more than 100 items, but the commit has to follow the rules here. Its reads treat an open write as absent and rely on the head to make that safe. That becomes the overlap [Reads](#reads) describes.
 - **[Sungma's own authorization](../specs/sungma-authorization.md#authorizing-a-write):** see below.

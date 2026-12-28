@@ -1,5 +1,5 @@
 ---
-title: The clock
+title: Write order
 type: specification
 summary: "Sungma stamps each write with the latest time of a bounded-clock reading, and acknowledges it once the clock's earliest time has passed the stamp."
 status: evolving
@@ -10,9 +10,9 @@ cites:
   - "[[snapshot]]"
 ---
 
-# The clock
+# Write order
 
-A writer reads the [[revision-clock]] through the `Clock` port of [bounded-clock](https://github.com/dzong-labs/bounded-clock), a crate of its own, which Sungma takes as a Git dependency pinned to a release tag in `Cargo.toml`. bounded-clock's [clock spec](https://github.com/dzong-labs/bounded-clock/blob/main/docs/specs/clock.md) specifies the port, its faults and its clocks, and its tests check them. This spec says how Sungma uses it. [[one-timeline]] orders facts and namespaces on the revisions it gives.
+A writer reads the [[revision-clock]] through the `Clock` port of [bounded-clock](https://github.com/dzong-labs/bounded-clock), a crate of its own, which Sungma takes as a Git dependency pinned to a release tag in `Cargo.toml`. bounded-clock's [clock spec](https://github.com/dzong-labs/bounded-clock/blob/main/docs/specs/clock.md) specifies the port, its faults and its clocks, and its tests check them. This spec says how Sungma orders writes with it. [[one-timeline]] orders facts and namespaces on the revisions it gives.
 
 ## Revisions
 
