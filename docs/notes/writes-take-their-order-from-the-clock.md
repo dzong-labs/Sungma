@@ -1,7 +1,7 @@
 ---
 title: Writes take their order from the clock
 type: note
-summary: "The write path is broken: every write must beat every other write to one item, so it can't carry many writers. The proposed one stamps a write from the clock when it arrives, stores it at that stamp, raises the latest revision only if it's lower, and waits once. No write is refused because another landed first."
+summary: "The write path is broken: every write must beat every other write to one item, so it can't carry many writers. The proposed one stamps a write from the clock when it arrives, stores it at that stamp, and waits once, for the latest revision to reach it. No fact write is refused because another landed first."
 status: evolving
 cites:
   - "[[revision]]"
@@ -13,6 +13,7 @@ cites:
   - "[[namespace]]"
   - "[[one-timeline]]"
   - "[[writes-commit-through-a-write-id]]"
+  - "[[the-latest-revision-waits-for-writes-under-way]]"
 ---
 
 # Writes take their order from the clock
@@ -34,7 +35,7 @@ It is wrong in four ways:
 - **It can't carry many writers.** Each round has one winner, and every other write in it loses, even when no two touch the same [[fact]]. Hundreds or thousands of writes arrive together, and nearly all of them retry until they fail. Inside one process a lock makes writes queue instead, one at a time, each holding the lock through its commit-wait.
 - **It orders writes by when they reach the database.** The [[revision-clock]] is what orders writes. A write that loses a race throws away the stamp it was given when it arrived and takes a later one.
 - **It waits more than once.** A write can wait for the head before each try, then wait again after it commits. Only the last wait is commit-wait.
-- **It contradicts the write order spec.** [Write order](../specs/write-order.md#overlapping-writes) says overlapping writes can land out of order and that Sungma accepts it. The head's condition exists to stop that.
+- **It makes writes land in order, which nothing needs.** Only what a read can see has to be complete, and the latest revision can wait for that instead.
 
 None of it is needed for order. Once a write is acknowledged, actual time is past its stamp, so any write that starts later gets a later stamp, on any machine. Two writes that overlap have no required order, and their stamps give them one.
 
@@ -43,24 +44,21 @@ None of it is needed for order. Once a write is acknowledged, actual time is pas
 A write:
 
 1. Takes its stamp from the clock when it arrives: `stamped = now()`, and its [[revision]] is `stamped.latest`. It keeps that revision whatever happens next.
-2. Stores its items at that revision, in one transaction.
-3. Raises the latest revision to its own, if the stored one is lower.
-4. Waits once, with `wait(stamped)`.
-5. Acknowledges, when 3 and 4 are both done. They can run at the same time.
+2. Stores its items at that revision, in one transaction, on condition that its writer is still on the list of writers.
+3. Waits once, until the latest revision has reached its own. That takes in commit-wait.
+4. Acknowledges.
 
 Writes don't queue, in a process or across processes, and a fact write is never refused because another write landed first.
 
 ### The latest revision
 
-The head becomes the latest revision, and it only goes up. Raising it is one conditional write, with no read before it: set it to mine if it's lower than mine.
+The head becomes the latest revision, and it only goes up. A write doesn't raise it to its own once it is stored, since one with an earlier stamp may still be under way. Each writer publishes the revision at or below which it has nothing left to store, and the latest revision is the lowest of those. [The latest revision waits for writes under way](the-latest-revision-waits-for-writes-under-way.md) says how, and what happens when a writer stops.
 
-If 100 lands first and 95 second, 95's raise changes nothing, and that isn't a failure. The write at 95 is stored at 95 and is acknowledged.
+If 100 lands first and 95 second, the latest revision stays below 95 until 95 is stored. Then it passes both, and both are acknowledged.
 
-The raise is separate from the transaction that stores the items. DynamoDB cancels a whole transaction when one condition fails, so together, 95's facts would be lost.
+An acknowledged write is therefore always at or below the latest revision, and so is every write with an earlier stamp.
 
-It comes after the items are stored, so an acknowledged write is always at or below the latest revision. If a writer dies between the two, the write was never acknowledged, and the next write to raise the latest revision makes it readable.
-
-It's still one item that every write touches, and a DynamoDB partition takes about 1,000 small writes a second. A process with many writes in flight raises it once for all of them, to the highest of their revisions, after their items are stored.
+No write touches the latest revision itself. The writers raise it every so often, once for all the writes it passes.
 
 ### Facts
 
@@ -70,7 +68,7 @@ Each add and each remove is a row of its own, at its write's revision:
 | --- | --- | --- |
 | the fact's subjectset | the subject, the revision, add or remove | nothing more |
 
-Rows are only ever added, so storing one needs no read and no condition. The fact pointer goes, and so does closing a [[span]] in place.
+Rows are only ever added, so storing one needs no read, and no condition on the fact. The fact pointer goes, and so does closing a [[span]] in place.
 
 At revision R, a fact's state is its newest row at or before R. The fact counts when that row is an add, and the add is at or after the [[epoch]] of each relation the fact refers to. That is the rule in [One timeline](../specs/one-timeline.md#epochs-and-orphaned-facts), read from rows instead of spans.
 
@@ -95,30 +93,30 @@ A fact write still reads the namespaces its facts refer to, so it can refuse a f
 
 A read with no revision token reads at the latest revision. A write acknowledged before the read began is at or below it.
 
-A read at 100 can run before an overlapping write stamped 95 is stored, and a later read at 100 then gives a different answer. [Write order](../specs/write-order.md#overlapping-writes) already accepts this, along with a replay that differs because of it. It can happen only with writes that weren't acknowledged when 100 was read.
+A read at or below the latest revision misses no write, and the same read later gives the same answer.
 
 Reads must also see what is stored: [#331](https://github.com/dzong-labs/Sungma/issues/331) shows that eventually consistent reads can miss an acknowledged write, today and under this proposal.
 
 ## What it costs
 
 - **More rows.** Adding a fact that's already there stores a row, where today it stores nothing. A read of a [[subjectset]] already pays for its whole history, and that history grows faster.
-- **A [[snapshot]] can change for a moment,** as above. The head prevents that today, at the price of one commit at a time.
+- **An acknowledgement waits for the other writers,** as [What it costs](the-latest-revision-waits-for-writes-under-way.md#what-it-costs) says there. In return, a [[snapshot]] never changes.
 
 ## What changes elsewhere
 
 - **[Table](../specs/table.md):** the head, facts, writes, and the tests for races and the head.
-- **[Write order](../specs/write-order.md):** the rule that a writer behind the head waits and tries again goes. A development writer still starts its counter after the latest revision.
+- **[Write order](../specs/write-order.md):** the rule that a writer behind the head waits and tries again goes, and so does the overlap it accepts. A write is acknowledged once the latest revision has reached it. A development writer still starts its counter after the latest revision.
 - **[One timeline](../specs/one-timeline.md):** spans are worked out from rows.
-- **[Writes commit through a write id](writes-commit-through-a-write-id.md):** its commit moves the head on condition it hasn't moved, so it breaks the same way, and its claims make overlapping writes to one fact give up. Write ids are still needed for a write of more than 100 items, but the commit has to follow the rules here. Its reads treat an open write as absent and rely on the head to make that safe. That becomes the overlap [Reads](#reads) describes.
+- **[Writes commit through a write id](writes-commit-through-a-write-id.md):** its commit moves the head on condition it hasn't moved, so it breaks the same way, and its claims make overlapping writes to one fact give up. Write ids are still needed for a write of more than 100 items, but the commit has to follow the rules here. Its reads treat an open write as absent and rely on the head to make that safe. The latest revision makes it safe instead, since a write is under way until its commit is settled.
 - **[Sungma's own authorization](../specs/sungma-authorization.md#authorizing-a-write):** see below.
 
 ## Tests
 
 1. Writes landing in any order leave the same state at every revision as the same writes in stamp order.
-2. A write stamped 95 that lands after 100 is stored and acknowledged, and the latest revision stays 100.
+2. A write stamped 95 lands after 100. It is stored and acknowledged, and the latest revision stays below 95 until it is stored.
 3. A thousand overlapping writes to different facts all succeed, each storing its items once.
-4. A write waits once, and isn't acknowledged before its items are stored, the latest revision is at or past its own, and the wait is over.
-5. A writer that dies before raising the latest revision leaves nothing that blocks another write.
+4. A write waits once, and isn't acknowledged before its items are stored, the latest revision has reached its own, and its clock's `earliest` is past its stamp.
+5. A writer that dies at any point holds up the acknowledgement of other writes for a set time at most, and never stops one from being stored.
 6. Of two namespace versions based on one version, exactly one is stored.
 
 ## Open
