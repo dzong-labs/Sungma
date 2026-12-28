@@ -52,8 +52,8 @@ If A had died at 125, its 109 would hold the latest revision there until it is f
 
 ### A write
 
-1. The writer takes the stamp when the write arrives, `stamped = now()`, and puts the write on its list under way. The two are one step, so that no closed number is worked out between them. The write's revision is `stamped.latest`, and it keeps that whatever happens next.
-2. It stores the items at that revision, in one transaction, on condition that the writer is still on the list of writers.
+1. The writer takes the stamp when the write arrives, `stamped = now()`, and puts the write on its list under way. The two are one step, so that no closed number is worked out between them. The write's revision is `stamped.latest`. It keeps that, and the id its writer had then, whatever happens next.
+2. It stores the items at that revision, in one transaction, on condition that the id it was stamped under is still on the list of writers.
 3. Once the store says the items are stored, it takes the write off its list under way. Without a clear answer, the write [stays on the list](#a-write-with-no-answer).
 4. It acknowledges once the latest revision has reached the write's own. The writer's own number gets there only when its clock's `earliest` is past the stamp, so this takes in commit-wait, and there is one wait.
 
@@ -77,24 +77,26 @@ The clock is read first, and the list after it. The other way round, a write cou
 
 A writer publishes it every so often, well within the limit, whether or not it has anything to write. Any means of sharing it between services will do, the database included. A number that arrives late or gets lost never makes the latest revision too high: an older one is only lower.
 
-The writer also keeps its number in the database, apart from its place on the list. That copy is what a removal goes by, so a process that has stopped hearing the others can't remove writers that are well.
+The writer also keeps its number in the database, written as often, apart from its place on the list. When that copy is newer than the number a process has heard, the process uses the copy. So a writer that the others can't hear holds nobody up while it can reach the database. The copy is also what a removal goes by, so a process that has stopped hearing the others can't remove writers that are well.
 
 A number is taken only from the writer it belongs to. [Who may publish](#who-may-publish) says how.
 
 ### The list of writers
 
-The lowest number means nothing if a writer is missing. So each writer has a place on a list, under an id made when it joins. The place holds a first number, just below the `earliest` of a clock reading taken before joining, which counts until the writer has published one. So a writer that joins and dies at once falls behind like any other. The place changes only when the writer joins or is removed, so publishing doesn't disturb the transactions that check it.
+The lowest number means nothing if a writer is missing. So each writer has a place on a list, under an id made when it joins. Joining stores the place and the writer's first number together. That number is just below the `earliest` of a clock reading taken before joining, so a writer that joins and dies at once falls behind like any other. The place changes only when the writer joins or is removed, so publishing doesn't disturb the transactions that check it.
 
 The list has to be in the same database as the facts. A writer that checked it somewhere else could stall after the check, be removed, and then store its write below the latest revision. Only a condition in the transaction that stores the write rules that out.
 
-A writer joins before it stamps anything. One that leaves waits until nothing is under way, then removes its place. One that was removed joins again under a new id, so that a write it sent under the old one can't pass the check.
+A writer joins before it stamps anything. One that leaves waits until nothing is under way, then removes its place. One that was removed joins again under a new id, so that a write it stamped or sent under the old one can't pass the check.
+
+**Removing is for good.** The id is marked as removed and the mark is kept, and joining is stored only for an id that was never on the list. Without that, a request to join that was sent twice and arrived late could put a removed writer back, and a write it had stalled would then be stored below the latest revision.
 
 ### Raising the latest revision
 
-Every writer does it, so that it never depends on one process. Any other process can too, and several at once do no harm:
+Every writer does it, so that it never depends on one process, and several at once do no harm. Only writers do it, since it rests on a clock that bounds actual time, and theirs have to:
 
 1. Read the clock.
-2. Read the list of writers, with a consistent read, and then the newest closed number each has published, or the first number in its place if none has arrived.
+2. Read the list of writers, with a consistent read, and then the newest closed number of each. For one that is further behind than the limit, or that it hasn't heard from, it reads the copy in the database.
 3. Take the lowest number, or just below the `earliest` from step 1 if that is lower.
 4. Raise the latest revision to it, if the stored one is lower.
 
@@ -102,31 +104,32 @@ A writer that joins while step 2 runs may be missed. It stamps after it joins, s
 
 ### A writer that falls behind
 
-Its number stops, and holds the latest revision back. A process that finds a number further behind the `earliest` of its own clock than the limit reads the writer's copy in the database, with a consistent read. If that is too far behind as well, it removes the writer's place, on condition that the copy is still the one it read. If the writer was alive after all, it finds out when its next write fails, and joins again.
+Its number stops, and holds the latest revision back. Another writer that finds it further behind the `earliest` of its own clock than the limit reads the copy in the database, with a consistent read. If that is newer, it goes by the copy. If the copy is too far behind as well, it removes the writer's place, on condition that the copy is still the one it read. If the writer was alive after all, it finds out when its next write fails, and joins again.
 
-It doesn't matter why the number is behind. The writer may be dead, may have died before it published anything, may be cut off or hung, or may be alive with a write it can't settle. Every process that raises the latest revision also looks for this, so it takes only one that works.
+It doesn't matter why the number is behind. The writer may be dead, may have died before it published anything, may be cut off or hung, or may be alive with a write it can't settle. Every writer looks for this whenever it raises the latest revision, so it takes only one that works.
 
 Nothing halts meanwhile. Reads go on at the latest revision, and the other writers go on storing. Acknowledgements wait for the limit at most, and for the removal and the next raise after it.
 
 The writer may only have been slow, or one of its writes may be stuck in a socket. The condition in step 2 of [a write](#a-write) then fails, and nothing is stored. This is called fencing: the writer doesn't know it was removed, so its own transaction has to stop it. All its writes that aren't stored by then fail with it, and trying again is a new write with a new stamp. Those already stored stay, and can still be acknowledged once the latest revision reaches them.
 
-A writer whose clock has a fault can't raise its number. It stamps nothing more, waits until nothing is under way, and leaves. If that takes too long, it is removed.
+A writer whose clock has a fault can't raise its number. It stamps nothing more, raises and removes nothing, waits until nothing is under way, and leaves. If that takes too long, it is removed.
 
-So no fact write is refused because another was stored first. It is refused only when its writer left or was removed, or when the store can't accept it. A namespace write is refused as well when the version it is based on isn't the newest.
+So no fact write is refused because another was stored first. Once it is stamped, it is refused only when its writer left or was removed, or when the store can't accept it. A namespace write is refused as well when the version it is based on isn't the newest.
 
 ## Who may publish
 
 A closed number that is too high lets the latest revision pass a write under way, and nothing catches it. So publishing one is guarded like everything else in Sungma, by a [[subjectset]]: the publishers, `sungma.root:sungma#publisher`.
 
 - **To join,** a process proves who it is with a token of its own, and has to be in that subjectset. Its place on the list holds its identity.
-- **A number counts only when it comes from the identity in that writer's place.** So a publisher can't publish for another. Whatever takes the number in checks this, and a number that fails is ignored and recorded as an event.
-- **Raising the latest revision, removing a writer and telling a reader what the latest is** take a publisher too. A reader takes the latest revision only from the store or from a publisher.
+- **A number names the id of a writer,** and counts only when it comes from the identity in that writer's place. Whatever takes the number in checks this. One that fails is ignored, and recorded as an event. Replicas of one service may share an identity, and this doesn't tell those apart.
+- **Only writers raise the latest revision and remove a writer,** so both take a publisher too. A reader takes the latest revision only from the store or from a publisher.
 - **The right is evaluated at the latest revision,** which can always be read at, so a halt in raising it can't keep a new writer from joining. It is evaluated again every so often. A writer found not to be a member is removed. When there is no answer, a new one can't join. When that is because the replica itself is broken, one already on the list fails its readiness check, so that whatever runs the replicas takes it out of service. It takes no new writes, settles those under way, and leaves the list. It can join again once the right can be evaluated.
-- **Setup writes the first publishers' facts,** before any writer runs.
+- **Only setup adds and retires publishers,** and it never leaves none. If an admin could, one who retired the last would stop every write for good, since writing the fact back takes a publisher.
+- **Setup joins the list like any writer, each time it runs.** Its right to do so comes from the host it runs on, not from the subjectset, so it works when there are no publishers or their facts can't be read. It raises the latest revision to its own facts before it leaves, so the first writer to join finds itself a publisher.
 
-A process that can change the database directly passes all of this by, so the database's own accounts have to be as narrow: only publishers can change the list, the numbers and the latest revision.
+A process that can change the database directly passes all of this by, so the database's own accounts have to be as narrow: only publishers and setup can change the list, the numbers and the latest revision. When a publisher is retired, its database account goes too.
 
-A publisher that is itself taken over can still publish a number of its own that is too high. That is as much as it could do by storing false facts.
+Publishers trust one another. These checks keep everybody else out, and don't stop a publisher that is taken over: it can change another's number in the database, or set the latest revision too high. That is worse than a false fact, which can be retired, because the latest revision never goes down again.
 
 ## What it needs from the store
 
@@ -169,7 +172,7 @@ A copy of the data still has to have everything up to a revision before it answe
 - **[Writes commit through a write id](writes-commit-through-a-write-id.md):** such a write takes its revision at its commit, and is under way from then until the commit is settled, not while its items are being stored. The commit checks the list of writers.
 - **[Write order](../specs/write-order.md#overlapping-writes):** it accepts that two reads at one revision can differ, and turns down waiting for writes in flight because nothing can know that a write exists while it sits in a socket. The writer that sent it knows. A write is acknowledged once the latest revision has reached it, not after `wait(stamped)` alone.
 
-- **[Sungma's own authorization](../specs/sungma-authorization.md):** `sungma.root` gets a relation `publisher`, and the base facts name the first ones.
+- **[Sungma's own authorization](../specs/sungma-authorization.md):** `sungma.root` gets a relation `publisher`, which admits only identities. The base facts name the first ones. No endpoint writes it, only setup, so it is an exception among the relations of the root. Setup run again joins the list of writers.
 
 ## Prior art
 
@@ -192,16 +195,20 @@ A copy of the data still has to have everything up to a revision before it answe
 10. With no writes, the latest revision goes on rising.
 11. A writer stops at every point from joining to leaving, before its first number included. The others' writes are acknowledged again within the limit and the time a removal takes.
 12. A writer goes on publishing with a write it can never settle. The others' writes are acknowledged again within the same time.
-13. A process stops hearing the others' numbers. It removes no writer that is well.
+13. A process stops hearing the others' numbers. It removes no writer that is well, and the latest revision goes on rising by the copies in the database.
 14. The store refuses a write every time. The write ends at the first refusal, and holds nothing up.
-15. A caller that isn't a publisher can't join, publish a number, or change the latest revision. A publisher can't publish for another writer. Each try has an event.
-16. A writer that is retired from the publishers is removed, and what it sends after that is refused.
+15. A caller that isn't a publisher can't join, publish a number, or change the latest revision. A number from another identity than the one in the writer's place is ignored. Each try has an event.
+16. A writer that is no longer a publisher is removed, and what it sends after that is refused.
 17. One broken replica can't have its right to publish evaluated, and the others can. Its readiness check fails, it stamps nothing more, and it leaves the list once nothing is under way. The others go on.
+18. A request to join is sent twice, and the second arrives after the writer was removed. The writer stays removed, and a write it stamped before is refused.
+19. A write is stamped, its writer is removed and joins again, and the write is sent only then. It is refused.
+20. Setup runs while writers run, and stalls after it stamps. The latest revision doesn't pass its facts until they are stored or never can be.
+21. The last publisher can't be retired. With the publishers' facts unreadable, setup can still write them.
 
 ## Open
 
 1. **Whether transactions that check the same item conflict in DynamoDB.** [Its documentation](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/transaction-apis.html) says that two transactions holding the same item conflict, and doesn't say whether that includes two that only check it. [One developer reports](https://www.repost.aws/questions/QUP7oi53yZTnaQqOIFJAYboA/concurrent-dynamodb-transactwriteitems-requests-with-same-conditioncheck) conflicts that stopped once the shared check was gone. A load test has to settle it. If they do conflict, a writer can have several places on the list, and each write checks one of them. The writer counts as removed only once all of them are gone.
-2. **How often writers publish, and how long the limit is.** The first sets how long an acknowledgement takes, against the cost of publishing. The second sets how long one writer can hold the others up, against removing one that was only slow.
-3. **Whether readers raise the latest revision too,** each for itself, or only hear of it.
+2. **How often writers publish, and how long the limit is.** The limit has to be longer than publishing takes and than the clock's uncertainty, or writers that are well are removed over and over. The first sets how long an acknowledgement takes, against the cost of publishing. The second sets how long one writer can hold the others up, against removing one that was only slow.
+3. **How readers hear of the latest revision,** apart from asking the store.
 4. **A development clock.** The argument rests on readings that bound actual time. `DevClock` is a counter, so it holds for one writer only.
-5. **When no writer's right to publish can be evaluated.** Bad data in the publishers' facts would do that. No replica is broken then, and if all of them left, writes would halt. Proposed: those already on the list stay, and an alarm is raised. A replica has to be able to tell this from a fault of its own, for instance by whether the error names bad data.
+5. **When no writer's right to publish can be evaluated.** Bad data in the publishers' facts would do that. No replica is broken then, and if all of them left, writes would halt. Proposed: those already on the list stay, and an alarm is raised. Setup then repairs the facts. It has to be soon, since a writer that restarts meanwhile can't join. A replica has to be able to tell this from a fault of its own, for instance by whether the error names bad data.
