@@ -51,7 +51,7 @@ The design applies Saltzer and Schroeder's principles, and the requirements foll
 | Session fixation (CWE-384) | The session id changes at sign-in | `crates/sungma-bff/tests/bff.rs` |
 | Broken ID token validation (CWE-347) | Signature, issuer, audience, expiry and nonce checked; symmetric algorithms refused; same subject on refresh | `crates/sungma-bff/tests/bff.rs`, including a token signed with HS256 |
 | Injection into logs and responses (CWE-117) | Quoted input capped at 64 bytes with control and bidirectional characters escaped | `crates/sungma/tests/name.rs`, `crates/sungma-lang/tests/fact.rs` |
-| Hostile time servers | A majority of servers must share a range; NTS replies authenticated with AES-SIV | bounded-clock's clock properties, NTS tests and fuzz targets, at the release `Cargo.toml` pins |
+| Hostile time servers | bounded-clock's, argued in its [assurance case](https://github.com/dzong-labs/bounded-clock/blob/main/docs/notes/assurance-case.md) | bounded-clock's tests, at the release `Cargo.toml` pins |
 | Vulnerable or untrusted dependencies (CWE-1104) | cargo audit on both lockfiles, cargo-deny, Dependabot, actions pinned by SHA | CI's `audit` and `deny` jobs |
 
 ## Gaps

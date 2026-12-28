@@ -32,7 +32,7 @@ Every write today is one unit of work, a single DynamoDB transaction. It stores 
 
 Reads happen at a revision no later than the head, so a write appears all at once when its transaction commits. [One timeline](../specs/one-timeline.md) builds on that.
 
-After the transaction, the writer waits out commit-wait before it acknowledges: it acknowledges only once every clock has passed the write's revision, as [The clock](../specs/clock.md) specifies. So any write that starts later takes a later revision.
+After the transaction, the writer waits out commit-wait before it acknowledges: it acknowledges only once every clock has passed the write's revision, as [Write order](../specs/write-order.md) specifies. So any write that starts later takes a later revision.
 
 A DynamoDB transaction holds at most 100 items and 4 MB. A fact takes up to three items, a pointer and two spans, so one write can carry only about 30 facts. Two kinds of request need more:
 

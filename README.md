@@ -15,7 +15,7 @@ Sungma answers every check at a revision, and the answer names it:
 - A write returns the revision it was stamped with. A client that stores content alongside that revision, and passes it on later checks, is never judged against a snapshot older than the content. That is Zanzibar's answer to the new enemy problem, where a user removed from a folder sees a document added after the removal.
 - A decision records its revision and the facts that proved it, so replay shows what was true when it was made, not what is true now.
 
-A revision doesn't close the gap between a check and the action that follows it. It names the snapshot the action relied on, so a stale decision can be detected rather than silently trusted. Writes that overlap can still race; [the clock spec](docs/specs/clock.md#overlapping-writes) says how.
+A revision doesn't close the gap between a check and the action that follows it. It names the snapshot the action relied on, so a stale decision can be detected rather than silently trusted. Writes that overlap can still race; [the write order spec](docs/specs/write-order.md#overlapping-writes) says how.
 
 ## Status
 
@@ -27,7 +27,7 @@ A proof of concept. The evaluator, decisions with grounds and replay, namespace 
 - [Roadmap](docs/roadmap.md): what comes next, and what Sungma won't do.
 - [Sample](docs/sample.md): files, folders and groups, with a trace of one check.
 - [Glossary](docs/glossary): the domain terms.
-- [Specs](docs/specs): namespace documents, fact documents, namespace writes, the revision clock, one timeline and the table.
+- [Specs](docs/specs): namespace documents, fact documents, namespace writes, write order, one timeline and the table.
 - [Notes](docs/notes): open work and the current thinking on it.
 - [C4 diagrams](docs/c4): the services and their containers, in Excalidraw.
 
