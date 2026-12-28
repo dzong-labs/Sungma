@@ -121,7 +121,7 @@ A closed number that is too high lets the latest revision pass a write under way
 - **To join,** a process proves who it is with a token of its own, and has to be in that subjectset. Its place on the list holds its identity.
 - **A number counts only when it comes from the identity in that writer's place.** So a publisher can't publish for another. Whatever takes the number in checks this, and a number that fails is ignored and recorded as an event.
 - **Raising the latest revision, removing a writer and telling a reader what the latest is** take a publisher too. A reader takes the latest revision only from the store or from a publisher.
-- **The right is evaluated at the latest revision,** which can always be read at, so a halt in raising it can't keep a new writer from joining. It is evaluated again every so often. A writer found not to be a member is removed. When there is no answer, a new one can't join, and one already on the list fails its readiness check, so that whatever runs the replicas takes it out of service. It takes no new writes, settles those under way, and leaves the list. It can join again once the right can be evaluated.
+- **The right is evaluated at the latest revision,** which can always be read at, so a halt in raising it can't keep a new writer from joining. It is evaluated again every so often. A writer found not to be a member is removed. When there is no answer, a new one can't join. When that is because the replica itself is broken, one already on the list fails its readiness check, so that whatever runs the replicas takes it out of service. It takes no new writes, settles those under way, and leaves the list. It can join again once the right can be evaluated.
 - **Setup writes the first publishers' facts,** before any writer runs.
 
 A process that can change the database directly passes all of this by, so the database's own accounts have to be as narrow: only publishers can change the list, the numbers and the latest revision.
@@ -196,7 +196,7 @@ A copy of the data still has to have everything up to a revision before it answe
 14. The store refuses a write every time. The write ends at the first refusal, and holds nothing up.
 15. A caller that isn't a publisher can't join, publish a number, or change the latest revision. A publisher can't publish for another writer. Each try has an event.
 16. A writer that is retired from the publishers is removed, and what it sends after that is refused.
-17. A writer's right to publish can't be evaluated. Its readiness check fails, it stamps nothing more, and it leaves the list once nothing is under way. The others go on.
+17. One broken replica can't have its right to publish evaluated, and the others can. Its readiness check fails, it stamps nothing more, and it leaves the list once nothing is under way. The others go on.
 
 ## Open
 
@@ -204,3 +204,4 @@ A copy of the data still has to have everything up to a revision before it answe
 2. **How often writers publish, and how long the limit is.** The first sets how long an acknowledgement takes, against the cost of publishing. The second sets how long one writer can hold the others up, against removing one that was only slow.
 3. **Whether readers raise the latest revision too,** each for itself, or only hear of it.
 4. **A development clock.** The argument rests on readings that bound actual time. `DevClock` is a counter, so it holds for one writer only.
+5. **When no writer's right to publish can be evaluated.** Bad data in the publishers' facts would do that. No replica is broken then, and if all of them left, writes would halt. Proposed: those already on the list stay, and an alarm is raised. A replica has to be able to tell this from a fault of its own, for instance by whether the error names bad data.
