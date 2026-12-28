@@ -8,6 +8,7 @@ cites:
   - "[[revision-clock]]"
   - "[[revision-token]]"
   - "[[snapshot]]"
+  - "[[subjectset]]"
   - "[[writes-take-their-order-from-the-clock]]"
   - "[[writes-commit-through-a-write-id]]"
 ---
@@ -78,7 +79,7 @@ A writer publishes it every so often, well within the limit, whether or not it h
 
 The writer also keeps its number in the database, apart from its place on the list. That copy is what a removal goes by, so a process that has stopped hearing the others can't remove writers that are well.
 
-Only the writer itself may be able to publish its number. One that is too high lets the latest revision pass a write under way, and nothing catches it. The same goes for changing the list, and for telling a reader what the latest revision is.
+A number is taken only from the writer it belongs to. [Who may publish](#who-may-publish) says how.
 
 ### The list of writers
 
@@ -112,6 +113,20 @@ The writer may only have been slow, or one of its writes may be stuck in a socke
 A writer whose clock has a fault can't raise its number. It stamps nothing more, waits until nothing is under way, and leaves. If that takes too long, it is removed.
 
 So no fact write is refused because another was stored first. It is refused only when its writer left or was removed, or when the store can't accept it. A namespace write is refused as well when the version it is based on isn't the newest.
+
+## Who may publish
+
+A closed number that is too high lets the latest revision pass a write under way, and nothing catches it. So publishing one is guarded like everything else in Sungma, by a [[subjectset]]: the publishers, `sungma.root:sungma#publisher`.
+
+- **To join,** a process proves who it is with a token of its own, and has to be in that subjectset. Its place on the list holds its identity.
+- **A number counts only when it comes from the identity in that writer's place.** So a publisher can't publish for another. Whatever takes the number in checks this, and a number that fails is ignored and recorded as an event.
+- **Raising the latest revision, removing a writer and telling a reader what the latest is** take a publisher too. A reader takes the latest revision only from the store or from a publisher.
+- **The right is evaluated at the latest revision,** which can always be read at, so a halt in raising it can't keep a new writer from joining. It is evaluated again every so often. A writer found not to be a member is removed. When there is no answer, one already on the list stays, and a new one can't join.
+- **Setup writes the first publishers' facts,** before any writer runs.
+
+A process that can change the database directly passes all of this by, so the database's own accounts have to be as narrow: only publishers can change the list, the numbers and the latest revision.
+
+A publisher that is itself taken over can still publish a number of its own that is too high. That is as much as it could do by storing false facts.
 
 ## What it needs from the store
 
@@ -154,6 +169,8 @@ A copy of the data still has to have everything up to a revision before it answe
 - **[Writes commit through a write id](writes-commit-through-a-write-id.md):** such a write takes its revision at its commit, and is under way from then until the commit is settled, not while its items are being stored. The commit checks the list of writers.
 - **[Write order](../specs/write-order.md#overlapping-writes):** it accepts that two reads at one revision can differ, and turns down waiting for writes in flight because nothing can know that a write exists while it sits in a socket. The writer that sent it knows. A write is acknowledged once the latest revision has reached it, not after `wait(stamped)` alone.
 
+- **[Sungma's own authorization](../specs/sungma-authorization.md):** `sungma.root` gets a relation `publisher`, and the base facts name the first ones.
+
 ## Prior art
 
 - **Lamport, [Time, Clocks, and the Ordering of Events in a Distributed System](https://lamport.azurewebsites.net/pubs/time-clocks.pdf) (1978).** A process can execute a command stamped T once it has learned of every command from every other process stamped at or before T. The paper assumes a fixed set of processes and messages that arrive in the order they were sent, and says that one failed process halts the system. The list of writers, the limit and the check in each transaction are for what those assumptions leave out.
@@ -177,6 +194,8 @@ A copy of the data still has to have everything up to a revision before it answe
 12. A writer goes on publishing with a write it can never settle. The others' writes are acknowledged again within the same time.
 13. A process stops hearing the others' numbers. It removes no writer that is well.
 14. The store refuses a write every time. The write ends at the first refusal, and holds nothing up.
+15. A caller that isn't a publisher can't join, publish a number, or change the latest revision. A publisher can't publish for another writer. Each try has an event.
+16. A writer that is retired from the publishers is removed, and what it sends after that is refused.
 
 ## Open
 
