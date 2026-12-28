@@ -92,6 +92,13 @@ The writer may only have been slow, or one of its writes may be stuck in a socke
 
 So no write is refused because another was stored first. One is refused only when its writer went silent for longer than its expiry.
 
+## What it needs from the store
+
+- **A conditional transaction.** The items and the check that the writer is still on the list succeed or fail together, though they are kept in different places. A removal at the same moment comes wholly before the transaction or wholly after it. Without this, a removed writer can still store a late write.
+- **Current reads** of the list of writers and their closed numbers, for whoever raises the latest revision. An old list can lack a writer that has joined.
+
+DynamoDB, PostgreSQL, TiKV and SQLite can do both, though not all by default. In PostgreSQL the transaction has to lock the writer's row as it checks it, or run as serializable. A store whose conditions reach only one partition, such as Cassandra, needs another way to refuse a late write.
+
 ## What it gives
 
 - **Reads never wait on writes.** What is at or below the latest revision doesn't change, so a read takes no locks.
