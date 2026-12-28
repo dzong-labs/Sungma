@@ -123,13 +123,13 @@ So no fact write is refused because another was stored first. Once it is stamped
 
 A closed number that is too high lets the latest revision pass a write under way, and nothing catches it. So only the write service may publish. Nor may anything else change the list of writers or the latest revision, setup apart.
 
-- **The right is a [[subjectset]],** `sungma.root:sungma#publisher`, and the write service's identity is in it. All its replicas have that one identity, by client credentials, so adding replicas changes no facts. They trust one another.
+- **Publishers are the members of a [[subjectset]],** `sungma.root:sungma#publisher`, and the write service's identity is one. All its replicas have that one identity, by client credentials, so adding replicas changes no facts. They trust one another.
 - **A writer that takes a number in checks that it came from a publisher.** One that didn't is ignored, and recorded as an event.
 - **A reader that is told the latest revision,** instead of asking the store, checks that the write service told it.
 - **The database's accounts are as narrow,** since a process that can change the list, the numbers or the latest revision directly passes these checks by.
-- **A replica that is broken, and can't have its right evaluated, fails its readiness check,** so that whatever runs the replicas takes it out of service. It takes no new writes, settles those under way, and leaves the list.
+- **A replica that is broken, and can't have its membership evaluated, fails its readiness check,** so that whatever runs the replicas takes it out of service. It takes no new writes, settles those under way, and leaves the list.
 
-Setup stores facts as well, so it joins the list like any writer each time it runs, and raises the latest revision to its own facts before it leaves. Its right to do so comes from the host it runs on.
+Setup stores facts as well, so it joins the list like any writer each time it runs, and raises the latest revision to its own facts before it leaves. It is trusted to because of the host it runs on.
 
 ## What it needs from the store
 
@@ -197,7 +197,7 @@ A copy of the data still has to have everything up to a revision before it answe
 13. A process stops hearing the others' numbers. It removes no writer that is well, and the latest revision goes on rising by the copies in the database.
 14. The store can never accept a write. The write ends at the first refusal, and holds nothing up.
 15. A caller that isn't a publisher can't publish, and can't change the list of writers or the latest revision. Each try has an event.
-16. One broken replica can't have its right to publish evaluated, and the others can. Its readiness check fails, it stamps nothing more, and it leaves the list once nothing is under way. The others go on.
+16. One broken replica can't have its membership in `publisher` evaluated, and the others can. Its readiness check fails, it stamps nothing more, and it leaves the list once nothing is under way. The others go on.
 17. A request to join is sent twice, and the second arrives after the writer was removed. The writer stays removed, and a write it stamped before is refused.
 18. A write is stamped, its writer is removed and joins again, and the write is sent only then. It is refused.
 19. Setup runs while writers run, and stalls after it stamps. The latest revision doesn't pass its facts until they are stored or never can be.
