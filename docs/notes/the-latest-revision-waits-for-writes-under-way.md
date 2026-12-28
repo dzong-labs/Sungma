@@ -140,7 +140,7 @@ A copy of the data still has to have everything up to a revision before it answe
 
 - **[Writes take their order from the clock](writes-take-their-order-from-the-clock.md):** a write no longer raises the latest revision to its own once stored, since an earlier write may be under way. The overlap that [Reads](writes-take-their-order-from-the-clock.md#reads) accepts goes away.
 - **[Writes commit through a write id](writes-commit-through-a-write-id.md):** such a write is under way from its stamp to its commit, and the commit checks the list of writers.
-- **[The clock](../specs/clock.md#overlapping-writes):** it accepts that two reads at one revision can differ, and turns down waiting for writes in flight because nothing can know that a write exists while it sits in a socket. The writer that sent it knows.
+- **[Write order](../specs/write-order.md#overlapping-writes):** it accepts that two reads at one revision can differ, and turns down waiting for writes in flight because nothing can know that a write exists while it sits in a socket. The writer that sent it knows.
 
 ## Prior art
 
