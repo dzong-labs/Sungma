@@ -29,7 +29,7 @@ This doesn't put writes in order. They are stored in any order, and none waits f
 
 ## How it works
 
-A **writer** is a process that stamps writes. Each keeps a list, in memory, of its own writes under way, and publishes its **closed number**: it has nothing left to store at or before that revision, and never will. The latest revision is the lowest closed number of all the writers.
+A **writer** is a process that stamps writes. Each keeps a list, in memory, of its own writes under way, and publishes its **closed number**: it has nothing left to store at or before that revision, and never will. To **publish** is to share a new closed number with the other writers, and nothing else is called that. The latest revision is the lowest closed number of all the writers.
 
 **No writer can halt the others.** One that dies, hangs or can't get a write stored is removed once its number is further behind the clock than a set time, the **limit**. That holds from the moment it joins, and for any cause.
 
@@ -118,10 +118,11 @@ So no fact write is refused because another was stored first. Once it is stamped
 
 ## Who may publish
 
-A closed number that is too high lets the latest revision pass a write under way, and nothing catches it. So only the write service may join the list, publish a number, raise the latest revision or remove a writer.
+A closed number that is too high lets the latest revision pass a write under way, and nothing catches it. So only the write service may publish. Nor may anything else change the list of writers or the latest revision, setup apart.
 
 - **The right is a [[subjectset]],** `sungma.root:sungma#publisher`, and the write service's identity is in it. All its replicas have that one identity, by client credentials, so adding replicas changes no facts. They trust one another.
-- **Whatever takes a number in checks that it came from a publisher.** One that didn't is ignored, and recorded as an event. The same goes for a reader that is told the latest revision by anything but the store.
+- **A writer that takes a number in checks that it came from a publisher.** One that didn't is ignored, and recorded as an event.
+- **A reader that is told the latest revision,** instead of asking the store, checks that the write service told it.
 - **The database's accounts are as narrow,** since a process that can change the list, the numbers or the latest revision directly passes these checks by.
 - **A replica that is broken, and can't have its right evaluated, fails its readiness check,** so that whatever runs the replicas takes it out of service. It takes no new writes, settles those under way, and leaves the list.
 
@@ -193,7 +194,7 @@ A copy of the data still has to have everything up to a revision before it answe
 12. A writer goes on publishing with a write it can never settle. The others' writes are acknowledged again within the same time.
 13. A process stops hearing the others' numbers. It removes no writer that is well, and the latest revision goes on rising by the copies in the database.
 14. The store refuses a write every time. The write ends at the first refusal, and holds nothing up.
-15. A caller that isn't a publisher can't join, publish a number, or change the latest revision. Each try has an event.
+15. A caller that isn't a publisher can't publish, and can't change the list of writers or the latest revision. Each try has an event.
 16. One broken replica can't have its right to publish evaluated, and the others can. Its readiness check fails, it stamps nothing more, and it leaves the list once nothing is under way. The others go on.
 17. A request to join is sent twice, and the second arrives after the writer was removed. The writer stays removed, and a write it stamped before is refused.
 18. A write is stamped, its writer is removed and joins again, and the write is sent only then. It is refused.
