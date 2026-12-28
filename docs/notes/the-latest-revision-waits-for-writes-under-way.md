@@ -51,12 +51,22 @@ If A had died at 125, its 109 would hold the latest revision there until A is ta
 
 1. The writer takes the stamp when the write arrives, `stamped = now()`, and puts the write on its list under way. The two are one step, so that no closed number is worked out between them. The write's revision is `stamped.latest`, and it keeps that whatever happens next.
 2. It stores the items at that revision, in one transaction, on condition that the writer is still on the list of writers.
-3. Once the store says the items are stored, it takes the write off its list under way. If the store doesn't answer, the write may or may not be stored, so it stays on the list until the writer finds out.
+3. Once the store says the items are stored, it takes the write off its list under way. Without a clear answer, the write [stays on the list](#a-write-with-no-answer).
 4. It acknowledges once the latest revision has reached the write's own. The writer's own number gets there only when its clock's `earliest` is past the stamp, so this takes in commit-wait, and there is one wait.
+
+### A write with no answer
+
+A request times out. The write may be stored, may have been turned away, or may still be stuck in a socket. A read that finds it settles the matter. One that doesn't find it settles nothing, since the write can be stored a moment later, and the writer is still on the list, so its condition would pass.
+
+So the writer keeps the write on its list and sends the same transaction again, until it is told that the items are stored or finds them. Storing the same rows twice changes nothing. An error for one try, such as a conflict or a timeout, says nothing about the tries before it, those a client library made on its own included.
+
+If the writer has to give up, it can't just forget the write. It removes its own place on the list of writers, which keeps out every try still under way, and joins again under a new id.
 
 ### The closed number
 
 It is just below the lower of two revisions: the lowest one on the writer's list under way, and the `earliest` of its clock. Any write it stamps later is at or after that `earliest`. The number only goes up.
+
+The clock is read first, and the list after it. The other way round, a write could be stamped 110 between the two, after the list was found empty, and a clock then read at 115 would give 114.
 
 A writer publishes it every so often, with an expiry, whether or not it has anything to write. Any means of sharing it between services will do, the database included. A number that arrives late or gets lost does no harm: an older one is only lower, and with none at all the latest revision stays where it is.
 
@@ -85,7 +95,9 @@ Its number stops, and holds the latest revision back. Once its expiry has passed
 
 Nothing halts meanwhile. Reads go on at the latest revision, and the other writers go on storing. Only acknowledgements wait, until the writer is removed and the latest revision is next raised.
 
-The writer may only have been slow, or one of its writes may be stuck in a socket. The condition in step 2 of [a write](#a-write) then fails, and nothing is stored. This is called fencing: the writer doesn't know it was removed, so its own transaction has to stop it. All its writes under way fail with it, and trying again is a new write with a new stamp.
+The writer may only have been slow, or one of its writes may be stuck in a socket. The condition in step 2 of [a write](#a-write) then fails, and nothing is stored. This is called fencing: the writer doesn't know it was removed, so its own transaction has to stop it. All its writes that aren't stored by then fail with it, and trying again is a new write with a new stamp. Those already stored stay, and can still be acknowledged once the latest revision reaches them.
+
+A writer whose clock has a fault can't raise its number, so it looks dead. It stamps nothing more, waits until nothing is under way, and leaves.
 
 So no write is refused because another was stored first. One is refused only when its writer went silent for longer than its expiry.
 
@@ -109,7 +121,7 @@ A copy of the data still has to have everything up to a revision before it answe
 
 - **Every acknowledgement waits for every writer to publish.** The latest revision reaches a write only after each other writer has published a number at or past it. How often they publish sets how long that takes.
 - **One slow write holds up later ones,** on every writer, until it is stored or its writer is removed.
-- **A removed writer loses all its writes under way,** not only the slow one.
+- **A removed writer loses every write it hasn't stored yet,** not only the slow one.
 - **Every transaction checks one more item,** out of the 100 it may hold. All of a writer's transactions check the same one.
 
 ## Other ways
@@ -117,6 +129,7 @@ A copy of the data still has to have everything up to a revision before it answe
 | Option | For | Against |
 | --- | --- | --- |
 | Every write moves the head, on condition nobody moved it first | Simple, and the head is always closed. | It can't carry many writers, as [Writes take their order from the clock](writes-take-their-order-from-the-clock.md#the-current-behavior-is-broken) says. |
+| One leader commits everybody's writes in batches, each on condition that the head hasn't moved | The head is always closed. No list of writers, and nothing to publish. A leader that was replaced finds the head moved, and stores nothing. | Batches commit one at a time, through one process, so that process sets the most that can be written. Writers wait while a new leader is chosen. |
 | An in-flight table in the store, with an entry for each write | A dead writer's writes expire one by one. No idle writer has to publish. | Every write adds an entry before it is stamped, a round trip more, and the whole table is read over and over. |
 | A floor: one number, raised to a fixed time behind the clock, that each write's transaction checks its stamp is above | No list of writers. A dead writer holds nothing up. | Every write waits that time to be acknowledged, and one slower than it is refused. Every write checks the one item that raising the floor changes. |
 | **Each writer publishes its closed number** | A write is stamped on arrival, and costs no extra round trip. | A list of writers to keep, and every writer has to publish. |
@@ -145,11 +158,13 @@ A copy of the data still has to have everything up to a revision before it answe
 5. A writer joins and stamps while the latest revision is being raised, at every point in between. Its revision is above what the latest is raised to.
 6. A closed number arrives late, or is lost. The latest revision stays where it is or rises less, and never passes a write under way.
 7. The store never answers a write. The writer's closed number stays below it until the writer finds out what became of it.
-8. With no writes, the latest revision goes on rising.
+8. A write times out, a read doesn't find it, and it is stored after that. The latest revision hasn't passed it.
+9. A writer stamps a write between the two reads that make its closed number, at every point. The number stays below the write.
+10. With no writes, the latest revision goes on rising.
 
 ## Open
 
-1. **Whether transactions that check the same item conflict in DynamoDB.** [Its documentation](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/transaction-apis.html) says that two transactions holding the same item conflict, and doesn't say whether that includes two that only check it. If it does, a writer can have several places on the list, each write checks one of them, and removing the writer removes them all.
+1. **Whether transactions that check the same item conflict in DynamoDB.** [Its documentation](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/transaction-apis.html) says that two transactions holding the same item conflict, and doesn't say whether that includes two that only check it. [One developer reports](https://www.repost.aws/questions/QUP7oi53yZTnaQqOIFJAYboA/concurrent-dynamodb-transactwriteitems-requests-with-same-conditioncheck) conflicts that stopped once the shared check was gone. A load test has to settle it. If they do conflict, a writer can have several places on the list, and each write checks one of them. The writer counts as removed only once all of them are gone.
 2. **How often writers publish, and how long the expiry is.** The first sets how long an acknowledgement takes, against the cost of publishing. The second sets how long a dead writer holds things up, against removing one that was only slow.
 3. **Who raises the latest revision.** Each writer, a process of its own, or each reader for itself.
 4. **A development clock.** The argument rests on readings that bound actual time. `DevClock` is a counter, so it holds for one writer only.
