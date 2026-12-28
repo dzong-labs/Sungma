@@ -55,7 +55,7 @@ If A had died at 125, its 109 would hold the latest revision there until it is f
 1. The writer takes the stamp when the write arrives, `stamped = now()`, and puts the write on its list under way. The two are one step, so that no closed number is worked out between them. The write's revision is `stamped.latest`. It keeps that, and the id its writer had then, whatever happens next.
 2. It stores the items at that revision, in one transaction, on condition that the id it was stamped under is still on the list of writers.
 3. Once the store says the items are stored, it takes the write off its list under way. Without a clear answer, the write [stays on the list](#a-write-with-no-answer).
-4. It acknowledges once the latest revision has reached the write's own. The writer's own number gets there only when its clock's `earliest` is past the stamp, so this takes in commit-wait, and there is one wait.
+4. When the write is stored, it acknowledges once the latest revision has reached the write's own. The writer's own number gets there only when its clock's `earliest` is past the stamp, so this takes in commit-wait, and there is one wait.
 
 ### A write with no answer
 
@@ -64,10 +64,13 @@ A request times out. The write may be stored, may have been turned away, or may 
 So the writer keeps the write on its list and sends the same transaction again, until the matter is settled. Storing the same rows twice changes nothing. It is settled when:
 
 - **The store says the items are stored,** or a consistent read finds them.
-- **The store refuses a try, and every try before it was answered too,** those a client library made on its own included. A write that the store can never accept, such as one that is too large, ends here at its first try.
-- **A try is refused for a reason that never changes back.** The writer isn't on the list of writers any more, the namespace version the write is based on isn't the newest any more, or the write's id was aborted. No try can be stored after that. An earlier one may have been, and may itself be what replaced that version, so the writer looks with a consistent read, and what it finds is final.
+- **A try is refused for a reason that never changes back.** The writer isn't on the list of writers any more, the namespace version the write is based on isn't the newest any more, the write's id was aborted, or the store can never accept the write, such as one that is too large. No try can be stored after that. An earlier one may have been, and may itself be what replaced that version, so the writer looks with a consistent read, and what it finds is final.
+
+Any other refusal settles nothing, such as a conflict or a store that is too busy, even when every try has been answered. A later try, or a second copy of the same one, could still be stored.
 
 The writer gives up before its number reaches the limit. It can't just forget the write. It removes its own place on the list of writers, which keeps out every try still under way, and joins again under a new id. If it doesn't do so itself, another process removes it.
+
+Either way, the writes it stamped under the old id are settled once it knows that id was removed. Each was stored by then or never can be, and a consistent read says which. It takes them all off its list before it publishes under the new id, or they would hold its number back and get it removed again.
 
 ### The closed number
 
@@ -83,7 +86,7 @@ A number is taken only from the writer it belongs to. [Who may publish](#who-may
 
 ### The list of writers
 
-The lowest number means nothing if a writer is missing. So each writer has a place on a list, under an id made when it joins. Joining stores the place and the writer's first number together. That number is just below the `earliest` of a clock reading taken before joining, so a writer that joins and dies at once falls behind like any other. The place changes only when the writer joins or is removed, so publishing doesn't disturb the transactions that check it.
+The lowest number means nothing if a writer is missing. So each writer has a place on a list, under an id made when it joins. No two processes ever ask to join under the same id, so it is made at random, long enough that two never match. A process that restarts makes a new one, since it no longer knows what it had under way. If two shared an id, one with nothing under way could publish a number past a write of the other's. Joining stores the place and the writer's first number together. That number is just below the `earliest` of a clock reading taken before joining, so a writer that joins and dies at once falls behind like any other. The place changes only when the writer joins or is removed, so publishing doesn't disturb the transactions that check it.
 
 The list has to be in the same database as the facts. A writer that checked it somewhere else could stall after the check, be removed, and then store its write below the latest revision. Only a condition in the transaction that stores the write rules that out.
 
@@ -98,7 +101,7 @@ Every writer does it, so that it never depends on one process, and several at on
 1. Read the clock.
 2. Read the list of writers, with a consistent read, and then the newest closed number of each. For one that is further behind than the limit, or that it hasn't heard from, it reads the copy in the database.
 3. Take the lowest number, or just below the `earliest` from step 1 if that is lower.
-4. Raise the latest revision to it, if the stored one is lower.
+4. Raise the latest revision to it, on condition that the stored one is lower. The two are one step in the store, or a slower process could put it back.
 
 A writer that joins while step 2 runs may be missed. It stamps after it joins, so its revisions are at or after the `earliest` from step 1. That is why the clock is read first.
 
@@ -192,12 +195,16 @@ A copy of the data still has to have everything up to a revision before it answe
 11. A writer stops at every point from joining to leaving, before its first number included. The others' writes are acknowledged again within the limit and the time a removal takes.
 12. A writer goes on publishing with a write it can never settle. The others' writes are acknowledged again within the same time.
 13. A process stops hearing the others' numbers. It removes no writer that is well, and the latest revision goes on rising by the copies in the database.
-14. The store refuses a write every time. The write ends at the first refusal, and holds nothing up.
+14. The store can never accept a write. The write ends at the first refusal, and holds nothing up.
 15. A caller that isn't a publisher can't publish, and can't change the list of writers or the latest revision. Each try has an event.
 16. One broken replica can't have its right to publish evaluated, and the others can. Its readiness check fails, it stamps nothing more, and it leaves the list once nothing is under way. The others go on.
 17. A request to join is sent twice, and the second arrives after the writer was removed. The writer stays removed, and a write it stamped before is refused.
 18. A write is stamped, its writer is removed and joins again, and the write is sent only then. It is refused.
 19. Setup runs while writers run, and stalls after it stamps. The latest revision doesn't pass its facts until they are stored or never can be.
+20. A try is refused for a conflict, and a later try, or a second copy of that one, is stored after the answer. The latest revision hasn't passed it.
+21. Two writers raise the latest revision at once, and the lower one arrives last. The latest revision doesn't go down.
+22. Two processes never have the same id, one that restarted included.
+23. A writer is removed with several writes under way, and joins again. None of them holds back its number under the new id.
 
 ## Open
 
