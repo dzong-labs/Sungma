@@ -260,9 +260,9 @@ async fn passing_the_depth_limit_ends_the_check() -> TestResult {
 async fn late_bound_relation_missing_on_target_is_empty() -> TestResult {
     let world = world().await?;
     world
-        .declare("group", "viewer", This, &["identity"])
+        .declare("group", "viewer", This, &["@identity"])
         .await?;
-    let parents = ["folder", "folder#owner", "group", "identity"];
+    let parents = ["folder", "folder#owner", "group", "@identity"];
     world.declare("file", "parent", This, &parents).await?;
     let facts = r#"[
         { "namespace": "file", "resource": "stray.md", "relation": "parent", "subject": { "namespace": "group", "resource": "eng" } },
@@ -282,9 +282,9 @@ async fn a_parent_of_an_undeclared_namespace_is_empty() -> TestResult {
     // `ghost` declares `viewer` when the parent fact is written, then is
     // retired, so no version declares anything.
     world
-        .declare("ghost", "viewer", This, &["identity"])
+        .declare("ghost", "viewer", This, &["@identity"])
         .await?;
-    let parents = ["folder", "folder#owner", "ghost", "identity"];
+    let parents = ["folder", "folder#owner", "ghost", "@identity"];
     world.declare("file", "parent", This, &parents).await?;
     let fact = r#"[{ "namespace": "file", "resource": "haunted.md", "relation": "parent", "subject": { "namespace": "ghost", "resource": "attic" } }]"#;
     world.load_facts(fact).await?;
@@ -634,7 +634,7 @@ async fn a_store_error_anywhere_in_the_tree_fails_expand() -> TestResult {
     // leaves as references without a read.
     let unowned = Exclusion(Box::new(Computed("owner")), Box::new(This));
     world
-        .declare("file", "unowned", unowned, &["identity"])
+        .declare("file", "unowned", unowned, &["@identity"])
         .await?;
     let cases = [
         (
@@ -935,14 +935,16 @@ async fn store_fact(world: &World, set: &str, subject: &str) -> TestResult {
 /// Retires `team`'s `member` and introduces a new relation of that name.
 async fn replace_member(world: &World) -> TestResult {
     world.undeclare("team", "member").await?;
-    world.declare("team", "member", This, &["identity"]).await
+    world.declare("team", "member", This, &["@identity"]).await
 }
 
 /// `team:a#member` holds alice, and is stored as a viewer of `file:x`.
 async fn teamed() -> TestResult<World> {
     let world = World::new();
-    world.declare("team", "member", This, &["identity"]).await?;
-    let takes = ["identity", "team#member"];
+    world
+        .declare("team", "member", This, &["@identity"])
+        .await?;
+    let takes = ["@identity", "team#member"];
     world.declare("file", "viewer", This, &takes).await?;
     store_fact(&world, "team:a#member", ALICE).await?;
     store_fact(&world, "file:x#viewer", TEAM_MEMBER).await?;
@@ -963,7 +965,9 @@ async fn a_fact_pointing_at_a_retired_relation_stays_orphaned() -> TestResult {
     assert!(check(&world, "file:x#viewer", "alice").await?);
     world.undeclare("team", "member").await?;
     assert!(!check(&world, "file:x#viewer", "alice").await?);
-    world.declare("team", "member", This, &["identity"]).await?;
+    world
+        .declare("team", "member", This, &["@identity"])
+        .await?;
     assert!(!check(&world, "team:a#member", "alice").await?);
     store_fact(&world, "team:a#member", MALLORY).await?;
     assert!(check(&world, "team:a#member", "mallory").await?);
@@ -976,7 +980,9 @@ async fn a_fact_pointing_into_a_retired_namespace_stays_orphaned() -> TestResult
     let world = teamed().await?;
     retire(&world, "team").await?;
     assert!(!check(&world, "file:x#viewer", "alice").await?);
-    world.declare("team", "member", This, &["identity"]).await?;
+    world
+        .declare("team", "member", This, &["@identity"])
+        .await?;
     store_fact(&world, "team:a#member", MALLORY).await?;
     assert!(!check(&world, "file:x#viewer", "mallory").await?);
     Ok(())
@@ -985,12 +991,16 @@ async fn a_fact_pointing_into_a_retired_namespace_stays_orphaned() -> TestResult
 #[tokio::test]
 async fn a_fact_pointing_at_a_retired_relation_of_its_own_namespace_stays_orphaned() -> TestResult {
     let world = World::new();
-    world.declare("team", "member", This, &["identity"]).await?;
+    world
+        .declare("team", "member", This, &["@identity"])
+        .await?;
     world
         .declare("team", "viewer", This, &["team#member"])
         .await?;
     store_fact(&world, "team:x#viewer", TEAM_MEMBER).await?;
-    world.declare("team", "viewer", This, &["identity"]).await?;
+    world
+        .declare("team", "viewer", This, &["@identity"])
+        .await?;
     replace_member(&world).await?;
     world
         .declare("team", "viewer", This, &["team#member"])
@@ -1015,13 +1025,15 @@ async fn a_subjectset_pointing_at_a_retired_relation_is_not_a_member() -> TestRe
 #[tokio::test]
 async fn an_orphaned_fact_on_the_excluded_side_stops_subtracting() -> TestResult {
     let world = World::new();
-    world.declare("team", "member", This, &["identity"]).await?;
+    world
+        .declare("team", "member", This, &["@identity"])
+        .await?;
     world
         .declare("file", "banned", This, &["team#member"])
         .await?;
     let unbanned = Exclusion(Box::new(This), Box::new(Computed("banned")));
     world
-        .declare("file", "viewer", unbanned, &["identity"])
+        .declare("file", "viewer", unbanned, &["@identity"])
         .await?;
     store_fact(&world, "file:x#viewer", MALLORY).await?;
     store_fact(&world, "file:x#banned", TEAM_MEMBER).await?;
@@ -1038,10 +1050,10 @@ async fn an_orphaned_fact_on_the_excluded_side_stops_subtracting() -> TestResult
 async fn parented(subject: &str) -> TestResult<World> {
     let world = World::new();
     world
-        .declare("folder", "viewer", This, &["identity"])
+        .declare("folder", "viewer", This, &["@identity"])
         .await?;
     world
-        .declare("folder", "owner", This, &["identity"])
+        .declare("folder", "owner", This, &["@identity"])
         .await?;
     let parents = ["folder", "folder#owner"];
     world.declare("file", "parent", This, &parents).await?;
@@ -1064,7 +1076,7 @@ async fn a_factset_fact_pointing_at_a_retired_relation_is_not_followed() -> Test
     assert!(check(&world, "file:x#viewer", "mallory").await?);
     world.undeclare("folder", "owner").await?;
     world
-        .declare("folder", "owner", This, &["identity"])
+        .declare("folder", "owner", This, &["@identity"])
         .await?;
     assert!(!check(&world, "file:x#viewer", "mallory").await?);
     Ok(())
@@ -1076,7 +1088,7 @@ async fn a_resource_member_of_a_namespace_created_again_still_counts() -> TestRe
     let world = parented(SPECS).await?;
     retire(&world, "folder").await?;
     world
-        .declare("folder", "viewer", This, &["identity"])
+        .declare("folder", "viewer", This, &["@identity"])
         .await?;
     store_fact(&world, "folder:specs#viewer", MALLORY).await?;
     assert!(check(&world, "file:x#viewer", "mallory").await?);
@@ -1124,7 +1136,7 @@ async fn a_failed_read_of_a_subject_s_namespace_is_unknown() -> TestResult {
 #[tokio::test]
 async fn a_failed_read_of_a_subject_s_namespace_leaves_an_orphaned_fact_orphaned() -> TestResult {
     let world = teamed().await?;
-    let takes = ["identity", "team#member"];
+    let takes = ["@identity", "team#member"];
     world.undeclare("file", "viewer").await?;
     world.declare("file", "viewer", This, &takes).await?;
     let result = check_failing(
@@ -1143,7 +1155,7 @@ async fn a_failed_read_of_a_subject_s_namespace_leaves_an_orphaned_fact_orphaned
 async fn a_parent_that_holds_outweighs_a_failed_read_of_another_s_namespace() -> TestResult {
     let world = parented(SPECS_OWNER).await?;
     world
-        .declare("shelf", "viewer", This, &["identity"])
+        .declare("shelf", "viewer", This, &["@identity"])
         .await?;
     let parents = ["folder", "folder#owner", "shelf"];
     world.declare("file", "parent", This, &parents).await?;
@@ -1173,7 +1185,9 @@ async fn a_parent_that_holds_outweighs_a_failed_read_of_another_s_namespace() ->
 #[tokio::test]
 async fn an_orphaned_fact_at_the_depth_limit_is_not_followed() -> TestResult {
     let world = World::new();
-    world.declare("team", "member", This, &["identity"]).await?;
+    world
+        .declare("team", "member", This, &["@identity"])
+        .await?;
     let takes = ["group#member", "team#member"];
     world.declare("group", "member", This, &takes).await?;
     for i in 1..MAX_DEPTH {

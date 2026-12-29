@@ -30,9 +30,9 @@ use sungma_table::{
 use tower::ServiceExt;
 
 const NAMESPACES: [&str; 3] = [
-    include_str!("../../sungma/tests/fixtures/namespaces/group.json"),
-    include_str!("../../sungma/tests/fixtures/namespaces/folder.json"),
-    include_str!("../../sungma/tests/fixtures/namespaces/file.json"),
+    include_str!("../../sungma/tests/fixtures/namespaces/group.theory"),
+    include_str!("../../sungma/tests/fixtures/namespaces/folder.theory"),
+    include_str!("../../sungma/tests/fixtures/namespaces/file.theory"),
 ];
 const FACTS: &str = include_str!("../../sungma/tests/fixtures/docs.facts.json");
 
@@ -346,7 +346,7 @@ async fn a_check_past_the_depth_limit_is_a_fault() -> TestResult {
                 "subject": { "namespace": "group", "resource": format!("g{to}"), "relation": "member" } })
     };
     let chain: Vec<Value> = (0..=MAX_DEPTH).map(|n| link(n, n + 1)).collect();
-    let group = r#"{ "group": { "member": { "constraints": ["group#member", "identity"] } } }"#;
+    let group = "namespace: group\n  member<@identity, group#member>\n";
     let world = World::load(&[group], &Value::from(chain).to_string()).await?;
     let state = Arc::new(on(world.node().table()));
     let (status, reply) = check(

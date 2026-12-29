@@ -17,7 +17,7 @@ Not a source: the `rewrite-interpreters` branch (checkout at `D:\projects\kingo\
 Both were reproduced with throwaway tests on 2026-10-04.
 
 - Fixed: `namespace::validate` overflowed the stack on a chain of 20,000 computed relations (`r0: r1`, `r1: r2`, …), recursing once per relation. `Namespace::new` now walks with its own stack and is tested on a 100,000-relation chain (`crates/sungma/tests/namespace.rs`).
-- `MAX_REWRITE_DEPTH` (100) was unreachable through the nested JSON fixture form, whose levels hit serde_json's recursion limit first. Namespace documents write rewrites as expression strings, so a 101-level rewrite now reaches `NamespaceError::TooDeep` (`crates/sungma-lang/tests/namespace.rs`, `a_rewrite_nests_at_most_max_depth`).
+- Fixed: the rewrite depth limit (`DEFAULT_REWRITE_DEPTH`, 100) was unreachable, since nesting hit a parser's recursion limit first. TDL writes rewrites as expressions, so a rewrite one level past the limit reaches `NamespaceError::TooDeep` (`crates/sungma-lang/tests/tdl.rs`, `the_depth_limit_holds_for_levels_and_for_parentheses`).
 
 ## Sungma status at a glance
 
@@ -104,7 +104,7 @@ Empty operators can't be built, and excess depth is refused at construction.
 
 Precedence `!` > `&` > `|`, left-associative `!`, minimal parentheses on print, and a hostile-input suite: 20k nested parentheses, a 20k `!` chain, and a 500-wide union that isn't depth.
 
-- **Sungma: done.** Rewrites are expression strings with this grammar, a printer that adds only the parentheses it needs, and hostile-input tests; see [Namespace documents](../specs/namespace-documents.md).
+- **Sungma: done.** Rewrites are expression strings with this grammar, a printer that adds only the parentheses it needs, and hostile-input tests; see [Theory documents](../specs/theory-documents.md).
 - Source: `src/Kingo.Documents/RewriteExpressionParser.cs`, `RewriteExpressionPrinter.cs`, `tests/Kingo.Documents.Tests/`.
 
 ### 11. Grounds are kept from callers

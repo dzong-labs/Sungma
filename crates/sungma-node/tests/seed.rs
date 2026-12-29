@@ -17,7 +17,7 @@ use sungma_write::service::NamespaceWriteServiceError;
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-const FILE: &str = r#"{ "file": { "owner": { "constraints": ["identity"] }, "viewer": "owner" } }"#;
+const FILE: &str = "namespace: file\n  owner<@identity>\n  viewer: owner\n";
 
 /// A namespace whose names find no ids left is refused, and stores nothing.
 #[tokio::test]
@@ -46,7 +46,7 @@ async fn a_namespace_whose_names_find_no_ids_is_not_seeded() -> TestResult {
 #[tokio::test]
 async fn a_refused_document_seeds_nothing() -> TestResult {
     let refused = [
-        (vec![FILE, r#"{ "folder": { "viewer": "editor" } }"#], "[]"),
+        (vec![FILE, "namespace: folder\n  viewer: editor\n"], "[]"),
         (vec![FILE], "[{}]"),
     ];
     for (namespaces, facts) in refused {

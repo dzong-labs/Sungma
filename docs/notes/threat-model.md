@@ -25,8 +25,8 @@ Check, Read and Write don't authenticate their callers yet. [Roadmap](../roadmap
 
 What a client can't do, even now, is make a service misbehave with malformed input:
 
-- A request body is JSON of at most 2 MiB, with unknown fields refused. A name is refused past its limit: 256 bytes for a namespace, 64 for a relation, 512 for a resource id or an identity.
-- A namespace document is refused past 4 MiB, 500 relations, 4,096 bytes of rewrite expression or 100 levels of rewrite nesting. A namespace whose rewrites form a cycle or name an undeclared relation is refused.
+- A request body is at most 2 MiB. Namespace writes are TDL; every other body is JSON, with unknown fields refused. A name is refused past its limit: 256 bytes for a namespace, 64 for a relation, 512 for a resource id or an identity.
+- A namespace is refused past 100 levels of rewrite nesting. A namespace whose rewrites form a cycle or name an undeclared relation is refused.
 - A check that passes through more than 100 subjectsets without repeating one fails, rather than running on.
 - A write of more than 100 rows is refused before anything is written, and a write commits whole or not at all.
 - An error quotes at most 64 bytes of the input, with control and bidirectional characters escaped, so a response or a log can't be made to show something else.

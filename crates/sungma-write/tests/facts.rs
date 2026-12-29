@@ -5,22 +5,18 @@ mod common;
 use axum::{Router, http::StatusCode};
 use serde_json::{Value, json};
 
-use common::{TestResult, field, message, post, post_raw, stores};
+use common::{TestResult, field, message, post, post_raw, stores, write_namespace};
 
 /// `file` with an owner, a parent folder and viewers; `folder` with
 /// viewers; `group` with members. Gives the zookie of the last version.
 async fn declare(app: &Router) -> TestResult<Value> {
     let mut zookie = Value::Null;
     for document in [
-        json!({ "group": { "member": { "constraints": ["identity"] } } }),
-        json!({ "folder": { "viewer": { "constraints": ["identity"] } } }),
-        json!({ "file": {
-            "owner": { "constraints": ["identity"] },
-            "parent": { "constraints": ["folder"] },
-            "viewer": { "rewrite": "this | owner", "constraints": ["group#member", "identity"] }
-        } }),
+        "namespace: group\n  member<@identity>\n",
+        "namespace: folder\n  viewer<@identity>\n",
+        "namespace: file\n  owner<@identity>\n  parent<folder>\n  viewer<@identity, group#member>: this | owner\n",
     ] {
-        let (status, reply) = post(app, "/namespaces/write", json!({ "create": document })).await?;
+        let (status, reply) = write_namespace(app, document, None).await?;
         assert_eq!(status, StatusCode::OK, "{reply}");
         zookie = field(&reply, "zookie")?.clone();
     }

@@ -3134,9 +3134,11 @@ version = "0.1.0"
 dependencies = [
  "aws-sdk-dynamodb",
  "proptest",
+ "sungma-dynamodb",
  "sungma-table",
  "sungma-write",
  "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -3702,6 +3704,7 @@ version = "1.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7cc1186384beb7dd8eedea376413fd654937285ea6c9cfbb928dc3043ea4b606"
 dependencies = [
+ "getrandom 0.4.4",
  "js-sys",
  "wasm-bindgen",
 ]

@@ -17,7 +17,7 @@ use sungma_check::{
     rows::RowReader,
 };
 use sungma_dynamodb::{Table, items::DynamoTable, local};
-use sungma_lang::namespace;
+use sungma_lang::tdl;
 use sungma_names::{read::NameRows, store::ReadingDictionary};
 use sungma_table::{
     memory::MemoryTable,
@@ -53,7 +53,7 @@ async fn main() -> Result<(), Failed> {
 fn parse(
     document: &str,
 ) -> Result<(NamespaceName, Namespace<RelationName, NamespaceName>), String> {
-    namespace::parse(document)
+    tdl::parse_one(document)
         .map(|document| (document.namespace, document.relations))
         .map_err(|refusal| refusal.joined("; "))
 }

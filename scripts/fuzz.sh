@@ -7,7 +7,7 @@ set -euo pipefail
 
 seconds="${1:?usage: scripts/fuzz.sh <seconds per target>}"
 cd "$(dirname "$0")/.."
-for target in document fact schema; do
+for target in fact tdl; do
   # Inputs up to 64 KiB reach the documents' larger shapes.
   options=(-max_len=65536 -max_total_time="$seconds")
   if [ -f "fuzz/$target.dict" ]; then

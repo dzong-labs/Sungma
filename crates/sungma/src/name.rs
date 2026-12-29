@@ -13,7 +13,7 @@
 //! as `docs/specs/fact-documents.md` specifies.
 //!
 //! Namespace and relation names are [`NamespaceName`] and [`RelationName`], as
-//! `docs/specs/namespace-documents.md` specifies. Text from a caller becomes
+//! `docs/specs/theory-documents.md` specifies. Text from a caller becomes
 //! one through [`FromStr`] or [`TryFrom`], which refuse a name outside the
 //! grammar; only a trusted source, such as storage, uses `new_unchecked`.
 
@@ -66,7 +66,8 @@ pub const MAX_IDENTITY_BYTES: usize = 512;
 // Each name holds its text in an `Arc<str>`, so a clone shares the text
 // rather than copying it.
 
-/// One or more names joined by dots, such as `file` or `drive.file`.
+/// One or more segments joined by dots, such as `file` or `drive.file`: each
+/// a name other than `this`, the rewrite keyword, in any casing.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct NamespaceName(Arc<str>);
 
@@ -158,6 +159,11 @@ fn check_namespace_name(text: &str) -> Result<(), NameError> {
         Err(NameError::TooLong(quote(text), MAX_NAMESPACE_BYTES))
     } else if !text.split('.').all(is_name) {
         Err(NameError::Invalid(quote(text)))
+    } else if text
+        .split('.')
+        .any(|segment| segment.eq_ignore_ascii_case("this"))
+    {
+        Err(NameError::Reserved(quote(text)))
     } else {
         Ok(())
     }
@@ -184,8 +190,8 @@ fn is_name(text: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// `this`, the keyword, and `namespace` and `theory`, the headers of
-/// Sungma schema language, in any casing.
+/// `this`, the keyword, and `namespace` and `theory`, the keywords of TDL,
+/// in any casing.
 fn is_reserved(name: &str) -> bool {
     ["this", "namespace", "theory"]
         .iter()

@@ -8,7 +8,7 @@ license.workspace = true
 # The tests every store runs: see `testkit`.
 testkit = ["dep:proptest", "dep:sungma-check", "dep:sungma-lang", "tokio/rt"]
 # The Write service's routes, on axum: see `http`.
-http = ["dep:axum", "dep:serde", "dep:serde_json", "dep:sungma-http", "dep:sungma-lang"]
+http = ["dep:axum", "dep:serde", "dep:sungma-http", "dep:sungma-lang"]
 # The Write service's binary, on a memory table or DynamoDB Local.
 server = ["http", "dep:sungma-dynamodb", "tokio/macros", "tokio/rt-multi-thread", "tokio/net"]
 
@@ -23,7 +23,6 @@ bounded-clock.workspace = true
 parking_lot.workspace = true
 proptest = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
-serde_json = { workspace = true, optional = true, features = ["raw_value"] }
 sungma.workspace = true
 sungma-check = { workspace = true, optional = true }
 sungma-dynamodb = { workspace = true, optional = true }
@@ -39,7 +38,7 @@ tokio = { workspace = true, features = ["sync"] }
 bounded-clock = { workspace = true, features = ["test-util"] }
 http-body-util.workspace = true
 serde_json.workspace = true
-sungma-dynamodb.workspace = true
+sungma-dynamodb = { workspace = true, features = ["testkit"] }
 sungma-write = { path = ".", features = ["testkit", "server"] }
 sungma-node = { workspace = true, features = ["testkit"] }
 sungma-read = { workspace = true, features = ["http"] }
