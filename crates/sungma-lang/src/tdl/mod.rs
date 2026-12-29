@@ -285,7 +285,7 @@ pub fn parse_with(text: &str, settings: Settings) -> Result<Parsed, Refusal> {
     let lexemes = lex(text);
     let mut reader = Reader {
         text,
-        cursor: Cursor::new(&lexemes, 0, lexemes.len() - 1),
+        cursor: Cursor::new(&lexemes, 0, lexemes.len()),
         depth: settings.depth,
         cap: settings.errors,
         errors: Vec::new(),
@@ -348,10 +348,10 @@ enum Theory {
 }
 
 impl Theory {
-    /// A failed theory, keeping no more of its name than a quote can show,
-    /// as the name is copied before every name under it.
+    /// Keeps only what a quote can show, as the name is copied before every
+    /// name under it.
     fn failed(name: &str) -> Self {
-        Theory::Failed(name.chars().take(MAX_QUOTE_BYTES + 1).collect())
+        Theory::Failed(name.chars().take(MAX_QUOTE_BYTES).collect())
     }
 
     /// The full name of a namespace written as `written`, or the error that
@@ -471,21 +471,18 @@ impl<'a> Reader<'_, 'a> {
         relation: Option<&str>,
         (place, kind): Failure,
     ) {
-        self.errors.push(TdlError {
+        let error = TdlError {
             namespace: namespace.map(|name| quote(name.as_str())),
             relation: relation.map(quote),
             place,
             kind,
-        });
+        };
         // Errors can arrive out of document order, as a namespace's checks
-        // follow its syntax errors, so past the cap the earliest are kept,
-        // one more than the cap to show it was passed. A stable sort keeps
-        // errors at the same place in the order found, so those kept are
-        // the first that [`finish`](Self::finish) would sort them all into.
-        if self.errors.len() > self.cap.saturating_mul(2) {
-            self.errors.sort_by_key(|error| error.place);
-            self.errors.truncate(self.cap.saturating_add(1));
-        }
+        // follow its syntax errors. One more than the cap is kept, to show
+        // it was passed.
+        let at = self.errors.partition_point(|held| held.place <= place);
+        self.errors.insert(at, error);
+        self.errors.truncate(self.cap.saturating_add(1));
     }
 
     /// Skips past a problem to where the next relation or header starts.
@@ -862,7 +859,6 @@ impl<'a> Reader<'_, 'a> {
             return None;
         }
         let mut errors = std::mem::take(&mut self.errors);
-        errors.sort_by_key(|error| error.place);
         if errors.len() > self.cap {
             errors.truncate(self.cap);
             errors.push(unplaced(ErrorKind::TooManyErrors(self.cap)));

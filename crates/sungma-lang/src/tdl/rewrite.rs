@@ -190,15 +190,13 @@ pub(crate) struct Cursor<'l, 'a> {
 }
 
 impl<'l, 'a> Cursor<'l, 'a> {
-    /// A cursor at lexeme `at`, `end` being no further than the lexemes'
-    /// last, [`Token::End`].
     pub(crate) fn new(lexemes: &'l [Lexeme<'a>], at: usize, end: usize) -> Self {
         Self { lexemes, at, end }
     }
 
     #[expect(
         clippy::indexing_slicing,
-        reason = "at never passes end, and end is below the lexemes' length"
+        reason = "at never passes the last lexeme, which is Token::End"
     )]
     pub(crate) fn peek(&self) -> Lexeme<'a> {
         let lexeme = self.lexemes[self.at];

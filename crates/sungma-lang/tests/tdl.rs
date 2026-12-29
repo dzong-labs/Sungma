@@ -1727,13 +1727,20 @@ fn an_error_cap_of_any_size_is_held() -> TestResult {
 #[test]
 fn a_header_isnt_read_inside_a_malformed_name() -> TestResult {
     for text in [
-        "x-namespace: f\nnamespace: t\n",
-        "x.theory: f\nnamespace: t\n",
+        "x-namespace: t\nnamespace: t\n",
+        "x.theory: 9-\nnamespace: t\n",
     ] {
         let error = only(text)?;
         assert_eq!(error.place, place(1, 1), "{text:?}");
         assert_eq!(error.namespace, None, "{text:?}");
     }
+    Ok(())
+}
+
+#[test]
+fn a_relation_isnt_read_inside_a_malformed_name() -> TestResult {
+    let error = only("namespace: t\n  .rel<@identity>\n  rel<@identity>\n")?;
+    assert_eq!(error.place, place(2, 3));
     Ok(())
 }
 
@@ -2188,6 +2195,7 @@ fn the_depth_limit_counts_every_kind_of_level() -> TestResult {
         matches!(error.kind, ErrorKind::Namespace(NamespaceError::TooDeep(_))),
         "{error}"
     );
+    assert_eq!(error.place, place(2, "  r<@identity>: this |".len()));
     let settings = Settings {
         depth: DEFAULT_REWRITE_DEPTH + 10,
         ..Settings::default()

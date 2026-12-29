@@ -477,7 +477,8 @@ where
                     .constraints
                     .iter()
                     .filter_map(Constraint::namespace)
-                    .filter(|namespace| followed_into(namespace) && seen.insert(*namespace))
+                    .filter(|namespace| followed_into(namespace))
+                    .filter(|namespace| seen.insert(*namespace))
                     .collect();
                 (&declared.name, namespaces)
             })

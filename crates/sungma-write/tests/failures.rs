@@ -191,7 +191,7 @@ async fn a_namespace_body_holds_to_the_edges_limit() -> TestResult {
         format!("{head}{pad}")
     };
     let at = body(MAX_NAMESPACE_BODY_BYTES);
-    assert_eq!(at.len(), MAX_NAMESPACE_BODY_BYTES);
+    assert_eq!(at.len(), 2_097_152);
     let (status, reply) = write_namespace(&app, &at, None).await?;
     assert_eq!(status, StatusCode::OK, "{reply}");
     let past = body(MAX_NAMESPACE_BODY_BYTES + 1);
