@@ -1,7 +1,7 @@
 ---
 title: Sungma's own authorization
 type: specification
-summary: "Sungma decides who may change and read its own namespaces and facts with four namespaces of its own: `sungma.root` for the deployment, `sungma.namespace` for each namespace's document, `sungma.relation` for the facts under each relation, and `sungma.group` for groups of subjects. Each endpoint guards itself with one hard-coded check, a relation on a resource built from the route, and the model decides who passes it."
+summary: "Sungma decides who may change and read its own namespaces and facts with four namespaces of its own: `sungma.root` for the deployment, `sungma.namespace` for each namespace's document, `sungma.relation` for the facts under each relation, and `sungma.group` for groups of subjects. A fifth, `sungma.check`, decides which callers may ask Check about which relations. Each endpoint guards itself with one hard-coded check, a relation on a resource built from the route, and the model decides who passes it."
 status: evolving
 cites:
   - "[[theory-documents]]"
@@ -48,6 +48,10 @@ The model separates two kinds of work:
 - **Writing facts** is everyday work, such as sharing an invoice. Most people only ever write facts, and usually under a few relations.
 
 Neither implies the other. A namespace's writer can't write its facts unless they also hold a relation that writes facts, and a fact writer can't write the namespace.
+
+## Administration and Check
+
+`sungma.root`, `sungma.namespace`, `sungma.relation` and `sungma.group` are the administration model: who manages namespaces, facts and groups, and who reads them. A caller of Check does neither. It's usually a service that asks, while it runs, whether a subject is in a closure, and it needs the answer and not the facts behind it. So Check's callers have a namespace of their own, `sungma.check`, and neither side implies the other: being a checker doesn't let a caller read a fact, and being a reader doesn't let it call Check. Deciding who the checkers are is administration, so the endpoints that write those facts are guarded in the administration model.
 
 ## The model
 
@@ -101,6 +105,12 @@ namespace: group
   owner<@identity, group#member>: this | (parent, admin)
   member<@identity, group#member>
   access_reader: owner | (parent, auditor)
+
+// Check: the callers that may ask about relations, and the callers cut off
+namespace: check
+  parent<check>
+  excluded<@identity, group#member>: this | (parent, excluded)
+  checker<@identity, group#member>: (this | (parent, checker)) ! excluded
 ```
 
 Drawn as a graph, each namespace is a node, and each relation's constraints are its edges. Solid edges are the `parent` and `protected` links that rewrites follow. Dashed edges go to identities, the keys of people and clients named in facts, and to groups, whose members are named through `group#member`.
@@ -111,11 +121,13 @@ flowchart LR
   namespace["<b>sungma.namespace</b><br/>parent<br/>protected<br/>owner<br/>admin<br/>writer<br/>reader<br/>fact_writer<br/>fact_reader<br/>auditor<br/>access_reader"]
   relation["<b>sungma.relation</b><br/>parent<br/>writer<br/>reader"]
   group["<b>sungma.group</b><br/>parent<br/>owner<br/>member<br/>access_reader"]
+  check["<b>sungma.check</b><br/>parent<br/>excluded<br/>checker"]
   identity(["identity"])
   namespace -- parent --> root
   namespace -- protected --> root
   relation -- parent --> namespace
   group -- parent --> root
+  check -- parent --> check
   root -. "owner, admin, namespace_creator, group_creator, operator, auditor, reader, writer, fact_writer, fact_reader, directory_reader" .-> identity
   root -. "namespace_creator, group_creator, operator, auditor, reader, writer, fact_writer, fact_reader, directory_reader" .-> group
   namespace -. "owner, admin, writer, reader, fact_writer, fact_reader, auditor" .-> identity
@@ -124,22 +136,27 @@ flowchart LR
   relation -. "writer, reader" .-> group
   group -. "owner, member" .-> identity
   group -. "owner, member" .-> group
+  check -. "excluded, checker" .-> identity
+  check -. "excluded, checker" .-> group
 ```
 
 `access_reader` relations are computed subjectsets. On a resource, the closure is the set of subjects that may read the resource's facts, and the endpoints that list those facts guard with it:
 
-- On `sungma.root`, the auditors. Every admin is an auditor, so admins and owners read the facts on `sungma.root:sungma` too.
-- On `sungma.namespace`, the namespace's admins, owners included, its auditors, and the deployment's auditors. It covers the facts on each `sungma.relation:{N}/{R}` too.
+- On `sungma.root`, the auditors. Every admin is an auditor, so admins and owners read the facts on `sungma.root:sungma` too. It covers the facts on `sungma.check:sungma`.
+- On `sungma.namespace`, the namespace's admins, owners included, its auditors, and the deployment's auditors. It covers the facts on each `sungma.relation:{N}/{R}`, on `sungma.check:{N}` and on each `sungma.check:{N}/{R}` too.
 - On `sungma.group`, the group's owners and the deployment's auditors.
 
 On a namespace, managing and retiring are separate. A namespace's `owner` is `this | (parent, owner)`: its own owners, such as its creator, and the root's owners. Owners may retire it, drop its relations, and decide its owners. Its `admin` is `this | owner | (parent, admin)`: its own admins, its owners, and the root's admins. Admins write its document and facts, and write and retire the facts under every relation on it but `owner`. So a root admin manages every customer namespace and can't retire one they don't own. In both rewrites, `!` binds tighter than `|`, so `! (protected, …)` subtracts only what arrives from the root, and only on a namespace that `protected` ties to the root. [Protected namespaces](#protected-namespaces) says why.
 
-Facts name four kinds of resource:
+`sungma.check` has three levels of resource, each the `parent` of the one below: all of Check, one namespace, and one relation. `checker` and `excluded` both flow down, so a checker of `billing` may ask about every relation in `billing`, including relations added later. `excluded` is taken out last, so a caller excluded at any level isn't a checker there or below, whatever other facts name it, itself or through a group. A caller excluded from one relation may still ask about the others.
+
+Facts name five kinds of resource:
 
 - `sungma.root:sungma`, the one deployment. Setup's first fact names it.
 - `sungma.namespace:<name>`, one for each namespace, such as `sungma.namespace:billing`.
 - `sungma.relation:<namespace>/<relation>`, one for each relation, such as `sungma.relation:billing/approver`. A relation name holds no `/`, so the id reads one way.
 - `sungma.group:<name>`, one for each group, such as `sungma.group:billing-ops`.
+- `sungma.check:sungma` for all of Check, `sungma.check:<namespace>` for each namespace, such as `sungma.check:billing`, and `sungma.check:<namespace>/<relation>` for each relation, such as `sungma.check:billing/approver`. No customer's namespace is named `sungma`, and no namespace name holds a `/`, so the id reads one way.
 
 ## Base facts
 
@@ -154,13 +171,15 @@ sungma.namespace:sungma.root#parent@sungma.root:sungma#...
 sungma.namespace:sungma.namespace#parent@sungma.root:sungma#...
 sungma.namespace:sungma.relation#parent@sungma.root:sungma#...
 sungma.namespace:sungma.group#parent@sungma.root:sungma#...
+sungma.namespace:sungma.check#parent@sungma.root:sungma#...
 sungma.namespace:sungma.root#protected@sungma.root:sungma#...
 sungma.namespace:sungma.namespace#protected@sungma.root:sungma#...
 sungma.namespace:sungma.relation#protected@sungma.root:sungma#...
 sungma.namespace:sungma.group#protected@sungma.root:sungma#...
+sungma.namespace:sungma.check#protected@sungma.root:sungma#...
 ```
 
-The `owner` facts make the owners admins, so they hold `auditor` and every other relation on the root. The `parent` facts let auditors read the documents of Sungma's own namespaces. The `protected` facts take the root's owners and admins back out of those namespaces' owners and admins, as [Protected namespaces](#protected-namespaces) says. Setup writes no `parent` fact on any `sungma.relation` resource, so Sungma's own relations have none.
+The `owner` facts make the owners admins, so they hold `auditor` and every other relation on the root. The `parent` facts let auditors read the documents of Sungma's own namespaces. The `protected` facts take the root's owners and admins back out of those namespaces' owners and admins, as [Protected namespaces](#protected-namespaces) says. Setup writes no `parent` fact on any `sungma.relation` or `sungma.check` resource, so Sungma's own relations have none.
 
 The endpoints that create things write facts of their own, always these and nothing a caller chooses. Here Carol creates `billing`, which declares `approver` and `viewer`:
 
@@ -169,14 +188,18 @@ sungma.namespace:billing#parent@sungma.root:sungma#...
 sungma.namespace:billing#owner@carol
 sungma.relation:billing/approver#parent@sungma.namespace:billing#...
 sungma.relation:billing/viewer#parent@sungma.namespace:billing#...
+sungma.check:billing#parent@sungma.check:sungma#...
+sungma.check:billing/approver#parent@sungma.check:billing#...
+sungma.check:billing/viewer#parent@sungma.check:billing#...
 ```
 
-The first makes every root owner an owner of `billing`, every root admin an admin of it, and every root auditor and reader a reader of it. The second makes Carol an owner, and so an admin, of `billing`. The last two let `billing`'s fact writers and fact readers write and read the facts under its relations.
+The first makes every root owner an owner of `billing`, every root admin an admin of it, and every root auditor and reader a reader of it. The second makes Carol an owner, and so an admin, of `billing`. The next two let `billing`'s fact writers and fact readers write and read the facts under its relations. The last three let `billing`'s checkers ask about its relations, and cut off from them every caller excluded from all of Check. None of them makes anyone a checker, Carol included.
 
-A later version of `billing` that adds `payer` writes that relation's `parent`:
+A later version of `billing` that adds `payer` writes that relation's `parent` facts:
 
 ```text
 sungma.relation:billing/payer#parent@sungma.namespace:billing#...
+sungma.check:billing/payer#parent@sungma.check:billing#...
 ```
 
 Carol creating the group `billing-ops` writes its `parent`, which makes every admin an owner of it, and her `owner`:
@@ -200,7 +223,6 @@ The fact endpoint writes and reads facts under customers' relations. It has one 
 | Read a fact by its key, `N:r#R@s` | `.Check("reader", "sungma.relation:{N}/{R}")` | Reads one fact. |
 | Read the facts under a subjectset `N:r#R` | `.Check("reader", "sungma.relation:{N}/{R}")` | Reads the facts under one subjectset. |
 | Read the facts of a resource `N:r` | `.Check("reader", "sungma.relation:{N}/{R}")` for each relation `R` | Reads the facts of one resource, holding only the relations whose guard the caller passes. |
-| Check whether a subject is in `N:r#R` | `.Check("reader", "sungma.relation:{N}/{R}")` | Answers one check. |
 | expand `N:r#R` | `.Check("reader", "sungma.relation:{N}/{R}")`; see [open question 8](#open) | Shows the subjects in a subjectset's closure. |
 | Watch changes and checks | open; see [open question 9](#open) | Streams changes to facts and namespaces, and the checks Sungma decides. |
 
@@ -209,6 +231,18 @@ A batch is refused whole if any fact in it fails its guard.
 A fact's subject may name a resource or subjectset in another namespace. Writing the fact runs only its own relation's guard, nothing on the namespace it points into.
 
 The fact endpoint can't write or read Sungma's own facts. That follows from the facts, not from a check in code. The `sungma.relation` resources for Sungma's own relations, such as `sungma.relation:sungma.root/owner` or `sungma.relation:sungma.namespace/parent`, have no `parent` fact, and no `writer` or `reader` fact. No one holds `writer` or `reader` on them, so every caller fails both guards.
+
+### The Check endpoint
+
+The Check endpoint answers whether a subject is in a subjectset's closure. Its guard is about the caller, and the question it answers is about the subject:
+
+| Endpoint | Guard | What it does |
+|---|---|---|
+| Check whether a subject is in `N:r#R` | `.Check("checker", "sungma.check:{N}/{R}")` | Answers one check. |
+
+Say the billing service asks whether Alice is in `billing:invoice-7#approver`. The guard asks whether the billing service is in `sungma.check:billing/approver#checker`. Only when it is does the endpoint evaluate the question about Alice.
+
+It can't answer about Sungma's own relations, for the same reason the fact endpoint can't reach their facts: their `sungma.check` resources have no `parent`, `checker` or `excluded` fact, so nobody is a checker of them.
 
 ### Dedicated endpoints
 
@@ -222,6 +256,8 @@ Sungma's own facts are managed through dedicated endpoints, each with its own ha
 | Write or retire an `owner` fact on namespace `N` | `.Check("owner", "sungma.namespace:{N}")` | Writes or retires a `sungma.namespace:{N}#owner` fact. |
 | Write or retire a fact under one of `sungma.namespace:{N}`'s other relations: `admin`, `writer`, `reader`, `fact_writer`, `fact_reader` or `auditor` | `.Check("admin", "sungma.namespace:{N}")` | Writes or retires that fact on `sungma.namespace:{N}`. Only owners decide owners, so an admin can't make themselves an owner and then retire the namespace. |
 | Write or retire a fact under one of `sungma.relation:{N}/{R}`'s relations: `writer` or `reader` | `.Check("admin", "sungma.namespace:{N}")` | Writes or retires that fact on `sungma.relation:{N}/{R}`. |
+| Write or retire a `checker` or `excluded` fact on `sungma.check:{N}` or `sungma.check:{N}/{R}` | `.Check("admin", "sungma.namespace:{N}")` | Writes or retires that fact, so a namespace's admins decide who asks about its relations. |
+| Write or retire an `excluded` fact on `sungma.check:sungma` | `.Check("admin", "sungma.root:sungma")` | Writes or retires that fact. Writing it cuts the caller off from all of Check. |
 | Write or retire an `admin` fact on the root | `.Check("owner", "sungma.root:sungma")` | Writes or retires a `sungma.root:sungma#admin` fact. |
 | Write or retire a fact under one of `sungma.root:sungma`'s other relations: `namespace_creator`, `group_creator`, `operator`, `auditor`, `reader`, `writer`, `fact_writer`, `fact_reader` or `directory_reader` | `.Check("admin", "sungma.root:sungma")` | Writes or retires that fact on `sungma.root:sungma`. |
 | Create namespace `N` | `.Check("namespace_creator", "sungma.root:sungma")` | Creates the namespace, as [Creating a namespace](#creating-a-namespace) says. |
@@ -231,22 +267,23 @@ Sungma's own facts are managed through dedicated endpoints, each with its own ha
 | Restore namespace `N`, or a relation a version dropped | `.Check("owner", "sungma.namespace:{N}")` | Resumes the old creation with its epochs, so its facts count again. |
 | Read `N`'s document at a revision, or list its versions | `.Check("reader", "sungma.namespace:{N}")` | Reads the document or its versions. |
 | List the catalog | `.Check("reader", "sungma.namespace:{N}")` for each namespace `N` | Lists only the namespaces whose guard the caller passes. |
-| Read the facts on namespace `N` and its relations | `.Check("access_reader", "sungma.namespace:{N}")` | Lists the facts on `sungma.namespace:{N}` and on each `sungma.relation:{N}/{R}`. |
+| Read the facts on namespace `N` and its relations | `.Check("access_reader", "sungma.namespace:{N}")` | Lists the facts on `sungma.namespace:{N}`, on each `sungma.relation:{N}/{R}`, on `sungma.check:{N}` and on each `sungma.check:{N}/{R}`. |
 | Read a group's members and owners | `.Check("access_reader", "sungma.group:{G}")` | Lists the `member` and `owner` facts on `sungma.group:{G}`. |
-| Read the facts on `sungma.root:sungma` | `.Check("access_reader", "sungma.root:sungma")` | Lists the facts on `sungma.root:sungma`. |
-| Expand a relation on one of Sungma's own resources, such as `sungma.namespace:{N}#owner` or `sungma.group:{G}#member` | `.Check("access_reader", "<that resource>")`, on the resource of the subjectset being expanded, or, for `sungma.relation:{N}/{R}`, on `sungma.namespace:{N}` | Shows everyone who holds the relation, including through groups, `parent` and rewrites, so people can see whether the model is set up the way they meant. |
+| Read the facts on `sungma.root:sungma` and `sungma.check:sungma` | `.Check("access_reader", "sungma.root:sungma")` | Lists the facts on both. |
+| Expand a relation on one of Sungma's own resources, such as `sungma.namespace:{N}#owner` or `sungma.group:{G}#member` | `.Check("access_reader", "<that resource>")`, on the resource of the subjectset being expanded, or, for `sungma.relation:{N}/{R}`, `sungma.check:{N}` and `sungma.check:{N}/{R}`, on `sungma.namespace:{N}`, and for `sungma.check:sungma`, on `sungma.root:sungma` | Shows everyone who holds the relation, including through groups, `parent` and rewrites, so people can see whether the model is set up the way they meant. |
 | Change a deployment setting | `.Check("admin", "sungma.root:sungma")` | Changes the setting. |
 | Read logs and metrics | `.Check("operator", "sungma.root:sungma")` | Reads them. |
 | Read and replay the audit records of decisions | `.Check("auditor", "sungma.root:sungma")` | Reads and replays them. |
 | Search users, or list groups, by name | `.Check("directory_reader", "sungma.root:sungma")` | Reads the user and group store, the projection SCIM fills, so a caller can find who to name in a fact. |
 | Read and replay the audit records of decisions that involve namespace `N` | `.Check("auditor", "sungma.namespace:{N}")` | Reads and replays them for `N` only. Root auditors pass for every namespace, through `parent`. |
 
-Facts on a `sungma.relation` resource are guarded on the relation's namespace, so `sungma.relation` needs no `owner` of its own. The admins of `billing`, owners included, write and retire the facts under every relation but `owner` on `billing` and on its relations, and on no other namespace.
+Facts on a `sungma.relation` resource are guarded on the relation's namespace, so `sungma.relation` needs no `owner` of its own. Facts on `sungma.check:{N}` and `sungma.check:{N}/{R}` are guarded on namespace `N` in the same way. The admins of `billing`, owners included, write and retire the facts under every relation but `owner` on `billing` and on its relations, and on no other namespace.
 
 Each protection rests on a guard, or on an endpoint that doesn't exist:
 
 - No endpoint writes `sungma.root:sungma#owner`, so no caller writes or retires an `owner` fact on it, an owner included. No one takes the deployment over through the API, and no one locks its owners out. [The deployment's owners](#the-deployments-owners) says how owners are set.
 - Writing or retiring an `admin` fact on the root needs `owner` on the deployment. Admins run everything else but can't write or retire an `admin` fact, so no admin can retire another's.
+- No endpoint writes a `checker` fact on `sungma.check:sungma`, so nobody is made a checker of every relation with one fact.
 - No endpoint writes Sungma's own `parent` and `protected` facts. Setup writes them, and the endpoints that create a namespace or a group, or write a version, store only the facts [Base facts](#base-facts) gives. A caller who could write a `parent` fact could tie a namespace to a resource they control. A caller who could retire one could cut a namespace, relation or group off from the admins and auditors who reach it through `parent`. A caller who could retire a `protected` fact could make the admins owners of one of Sungma's own namespaces.
 - Changing a group's members needs the group's `owner`, so a member can't leave a group on their own.
 
@@ -260,12 +297,13 @@ This summary follows from the model and the guards. It isn't a separate rule.
 - Admins write and retire the facts under every other relation on the root, `namespace_creator`, `group_creator`, `operator`, `auditor`, `reader`, `writer`, `fact_writer`, `fact_reader` and `directory_reader`. They administer every customer namespace and own every group through `parent`.
 - A namespace's owners decide its owners, drop relations and retire it. Its admins, owners included, write and retire the facts under every relation but `owner` on the namespace and its relations, read those facts, and write new versions. Its admins do everything owners do except deciding owners, dropping relations and retiring it. Its writers write versions that keep every relation.
 - A namespace-wide relation flows down: whoever holds `fact_writer` on `billing` holds `writer` on every relation in `billing`, including relations added later.
+- A namespace's admins decide who may ask Check about its relations. They aren't checkers themselves until a fact makes them so. The deployment's admins can cut a caller off from all of Check.
 - A group's owners change its members and its owners, and read them.
 - An auditor reads every namespace's document, Sungma's own included, every fact in Sungma's own namespaces, and the facts under every relation in a customer's namespace, and changes nothing.
 
 ## Protected namespaces
 
-No caller changes the `sungma.root`, `sungma.namespace`, `sungma.relation` and `sungma.group` namespaces themselves. Only a Sungma release changes them, since an edit could lock everyone out. The model enforces this.
+No caller changes the `sungma.root`, `sungma.namespace`, `sungma.relation`, `sungma.group` and `sungma.check` namespaces themselves. Only a Sungma release changes them, since an edit could lock everyone out. The model enforces this.
 
 Setup writes a `parent` fact for each of their `sungma.namespace` resources, such as `sungma.namespace:sungma.group#parent@sungma.root:sungma#...`, so their documents are read under the same guard as any namespace document. Auditors read them through `reader`'s `auditor`, which reaches the root's auditors through `parent`, and so do admins, who are auditors.
 
@@ -306,7 +344,7 @@ Namespaces, relations and groups each have a name and a creation. The name is wh
 
 Facts in Sungma's own namespaces are about a creation, not a name. Bob's ownership of `billing` is stored on `billing` as created at revision 40, written here `sungma.namespace:billing@40`. The endpoints accept names, and resolve each name to its current creation before they write or check. A retired name has no current creation, so a write to it is refused. A name created again resolves to its new creation, which no earlier fact mentions. So Carol, who creates `billing` after Bob's `billing` was retired, starts with only her own `owner` fact, and Bob's facts stay with the `billing` he owned.
 
-The same holds one level down. A relation dropped and declared again is a new creation of `sungma.relation:billing/approver`, so facts on the old creation don't apply to it.
+The same holds one level down. A relation dropped and declared again is a new creation of `sungma.relation:billing/approver` and of `sungma.check:billing/approver`, so facts on the old creation don't apply to it. A namespace created again is likewise a new creation of its `sungma.check` resource.
 
 The same holds for facts in other namespaces whose subject is a subjectset of the retired one. `file:secret#viewer@billing:acct-42#member` refers to the `member` of the old `billing`, so it's orphaned when `billing` is retired, and whoever manages the new `billing` can't reach `file:secret` through it. [One timeline](one-timeline.md#epochs-and-orphaned-facts) has the rule.
 
@@ -320,7 +358,7 @@ Customers' resources are named however customers choose, and Sungma doesn't know
 
 ## Creating a namespace
 
-Creating a namespace stores it, the `parent` fact tying it to the deployment, an `owner` fact for its creator, and a `parent` fact for each of its relations, in one unit of work. Either all of them are stored or none is, so a namespace never exists without an owner.
+Creating a namespace stores it, the `parent` fact tying it to the deployment, an `owner` fact for its creator, the `parent` fact tying its `sungma.check` resource to all of Check, and the two `parent` facts for each of its relations, in one unit of work. Either all of them are stored or none is, so a namespace never exists without an owner.
 
 ## Groups
 
@@ -334,15 +372,15 @@ Creating a group stores its `parent` fact and an `owner` fact for its creator in
 
 ## New relations
 
-A namespace version that declares a relation the namespace's earlier versions didn't stores the relation's `parent` fact in the same unit of work. A relation a later version drops keeps its `parent` fact and the facts on it. Nothing reads them while the relation is gone. A version that declares the relation again writes its `parent` fact afresh, opening a new span, so the relation keeps its link. The facts on the old creation stay with it, as [Names and creations](#names-and-creations) says.
+A namespace version that declares a relation the namespace's earlier versions didn't stores the relation's two `parent` facts, on `sungma.relation` and on `sungma.check`, in the same unit of work. A relation a later version drops keeps its `parent` facts and the facts on it. Nothing reads them while the relation is gone. A version that declares the relation again writes its `parent` facts afresh, opening new spans, so the relation keeps its links. The facts on the old creation stay with it, as [Names and creations](#names-and-creations) says.
 
-A Sungma release's versions of Sungma's own namespaces store no `parent` fact for their relations, so the fact endpoint can't reach their facts, as [The fact endpoint](#the-fact-endpoint) says.
+A Sungma release's versions of Sungma's own namespaces store no `parent` fact for their relations, so the fact endpoint can't reach their facts and the Check endpoint can't answer about them, as [The fact endpoint](#the-fact-endpoint) and [The Check endpoint](#the-check-endpoint) say.
 
 ## Checks on the data
 
 Some rules aren't about who may write, but about the shape of the data. Write checks them separately from the guards, for every caller:
 
-- Writing a fact on `sungma.relation:<namespace>/<relation>` is refused unless the namespace's latest version declares that relation. Otherwise a fact on a relation that doesn't exist yet would lie hidden, then take effect the day a version declares it. Retiring one is always allowed, so a fact on a dropped relation can still be retired before the relation returns.
+- Writing a fact on `sungma.relation:<namespace>/<relation>` or `sungma.check:<namespace>/<relation>` is refused unless the namespace's latest version declares that relation. Otherwise a fact on a relation that doesn't exist yet would lie hidden, then take effect the day a version declares it. Retiring one is always allowed, so a fact on a dropped relation can still be retired before the relation returns.
 - Writing a fact whose subject is `sungma.group:<name>#member` is refused unless that group has been created. Otherwise a fact naming a group that doesn't exist yet would take effect the day someone creates it.
 - Creating a namespace whose first segment is `sungma` is refused, as [Protected namespaces](#protected-namespaces) says.
 - A group whose name starts with `scim/` is created and changed only by the SCIM client. Every other caller's write to it is refused, and so is creating any other group whose name starts with `scim/`.
@@ -367,11 +405,11 @@ Some rules need the request's context, which the model doesn't hold. Privileged 
 3. A namespace writer who isn't a fact writer can't write facts, and a fact writer who isn't a namespace writer can't write a namespace version.
 4. Root owners own every customer namespace, and root admins administer every one, without a fact of their own on it.
 5. A person and a client named in the same facts get the same answers.
-6. A version of `sungma.root`, `sungma.namespace`, `sungma.relation` or `sungma.group`, and retiring one, are refused for every caller, an admin and a deployment owner included, because `protected` takes the admins out of their owners.
+6. A version of `sungma.root`, `sungma.namespace`, `sungma.relation`, `sungma.group` or `sungma.check`, and retiring one, are refused for every caller, an admin and a deployment owner included, because `protected` takes the admins out of their owners.
 7. An admin who isn't an owner can't write or retire an `admin` fact on the root, because that endpoint's guard is `owner` on the deployment.
 8. No endpoint writes or retires a `sungma.root:sungma#owner` fact, for any caller, an admin and an owner included.
 9. A failed namespace creation stores none of its items.
-10. A new relation gets its `parent` fact in the same unit of work as the version that declares it.
+10. A new relation gets both its `parent` facts in the same unit of work as the version that declares it.
 11. An auditor reads every namespace's document, the facts under every relation in a customer's namespace and the facts in Sungma's own namespaces, and every write by an auditor who holds no other relation is refused.
 12. A fact whose subject is a group's `member` subjectset puts the group's members in its own subjectset's closure, including members of groups nested inside it, and a group's owner can change its members without holding any other relation.
 13. A write that retries is authorized again at the new head.
@@ -379,13 +417,13 @@ Some rules need the request's context, which the model doesn't hold. Privileged 
 15. A fact whose subject names another namespace runs only its own relation's guard.
 16. A group's members can't be made root admins through the group, because `sungma.root`'s `admin` accepts identities only.
 17. No endpoint writes or retires Sungma's own `parent` or `protected` facts, or a `parent` fact a caller chooses, for any caller, an admin included. Creating a namespace or a group, and writing a version, store only the facts [Base facts](#base-facts) gives.
-18. A fact on `sungma.relation:<namespace>/<relation>` is refused while the namespace doesn't declare the relation.
+18. A fact on `sungma.relation:<namespace>/<relation>` or `sungma.check:<namespace>/<relation>` is refused while the namespace doesn't declare the relation.
 19. Creating a namespace whose first segment is `sungma` is refused.
 20. Making a group a member of a group that it already contains, directly or through nesting, is refused, and so is a group made a member of itself.
 21. Nesting groups one level deeper than the depth limit, or giving a group one more nested group than the width limit, is refused, and the limits come from the deployment's settings.
 22. Two writes that would together form a cycle can't both commit.
 23. Retiring a fact on a dropped relation is allowed, and a fact on a relation the namespace doesn't declare can't be written.
-24. A relation declared again has a `parent` fact whose span opens at the new version.
+24. A relation declared again has `parent` facts whose spans open at the new version.
 25. A fact naming a group that hasn't been created is refused.
 26. An owner reads the facts on their namespace and its relations, and the members and owners of their group, and a caller without `access_reader` can't.
 27. A member retiring their own membership fact is refused unless they own the group, because the membership endpoint's guard is the group's `owner`.
@@ -399,10 +437,10 @@ Some rules need the request's context, which the model doesn't hold. Privileged 
 35. A batch of facts in which one fact fails its guard is refused whole.
 36. An auditor reads the facts on any namespace, any relation and any group through the endpoints that list them.
 37. A namespace's owner reads the facts on it and its relations, and an owner of another namespace can't.
-38. An auditor reads the documents of `sungma.root`, `sungma.namespace`, `sungma.relation` and `sungma.group`, and no caller writes a version of them, an admin included.
+38. An auditor reads the documents of `sungma.root`, `sungma.namespace`, `sungma.relation`, `sungma.group` and `sungma.check`, and no caller writes a version of them, an admin included.
 39. Admins and auditors read the facts on `sungma.root:sungma`, and a `namespace_creator` who is neither can't.
-40. Reading facts under `N:r#R` in a customer's namespace, or checking `N:r#R`, checks `sungma.relation:N/R#reader`.
-41. The fact endpoint can't write, read, check or expand facts in Sungma's own namespaces, for any caller, an admin and a deployment owner included, because their `sungma.relation` resources have no `parent`, `writer` or `reader` facts.
+40. Reading facts under `N:r#R` in a customer's namespace checks `sungma.relation:N/R#reader`, and checking `N:r#R` checks `sungma.check:N/R#checker`.
+41. The fact endpoint can't write, read or expand facts in Sungma's own namespaces, and the Check endpoint can't answer about their relations, for any caller, an admin and a deployment owner included, because their `sungma.relation` and `sungma.check` resources have no facts.
 42. A read of a resource's facts holds only the relations whose guard the caller passes.
 43. Listing the catalog holds only the namespaces the caller reads.
 44. A writer who isn't an owner can't write a version that drops a relation the latest version declares, and an owner can. A writer can write a version that adds a relation or changes a rewrite.
@@ -411,6 +449,12 @@ Some rules need the request's context, which the model doesn't hold. Privileged 
 47. A namespace's auditor reads its document, its facts and its audit records, and sees who holds its relations, but nothing in other namespaces. A root auditor does all of that for every namespace, and a root reader reads every namespace's document.
 48. A root `writer`, `fact_writer` or `fact_reader` acts on every namespace through `parent`, without owning any, and a namespace's own holders act on that namespace only.
 49. A root admin administers every customer namespace, writing its document and its facts, including facts under every relation on it but `owner`, but can't retire one or drop its relations unless they also own it, such as by creating it. A root owner can retire any customer namespace. An admin of a namespace can't write or retire its `owner` facts.
+50. A checker of `billing` gets answers about every relation in `billing`, including one a later version adds, and is refused on any other namespace. A checker of `billing/approver` only is refused on `billing/viewer`.
+51. A caller that is only a checker can't read or write a fact, and a reader, a fact reader, an admin and a deployment owner are refused by the Check endpoint until a fact makes them checkers.
+52. A caller excluded from all of Check, from `billing`, or from `billing/approver` is refused on `billing/approver`, though a `checker` fact names it or a group it's in. Excluded from `billing/approver` only, it still gets answers about `billing/viewer`. Retiring the `excluded` fact makes it a checker again.
+53. An admin of `billing` writes and retires `checker` and `excluded` facts on `sungma.check:billing` and its relations, and can't on another namespace's or on `sungma.check:sungma`. A root admin writes and retires `excluded` facts on `sungma.check:sungma`.
+54. No endpoint writes a `checker` fact on `sungma.check:sungma`, for any caller.
+55. A `billing` created again after it was retired has none of the old one's checkers.
 
 ## Open
 
