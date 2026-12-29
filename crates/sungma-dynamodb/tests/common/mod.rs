@@ -52,12 +52,5 @@ pub async fn table() -> TestResult<Table> {
         std::env::var("SUNGMA_DYNAMODB_URL").unwrap_or_else(|_| "http://localhost:8000".to_owned());
     let client = local(&endpoint);
     SWEPT.get_or_try_init(|| sweep(&client)).await?;
-    let table = testkit::table(&endpoint, "sungma-dynamodb")
-        .await
-        .map_err(|error| {
-            format!(
-                "DynamoDB Local at {endpoint} refused a table; run scripts/dynamodb.sh: {error}"
-            )
-        })?;
-    Ok(table)
+    Ok(testkit::table(&endpoint, "sungma-dynamodb").await?)
 }

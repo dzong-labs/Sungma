@@ -13,35 +13,32 @@ pub const DECLARED: [&str; 12] = [
     "a", "b", "c", "d", "p", "_a", "a1", "_", "thisone", "this_", "_this", "THIS1",
 ];
 
-fn name(name: &str) -> Rewrite<RelationName> {
+pub fn name(name: &str) -> Rewrite<RelationName> {
     Computed(RelationName::new_unchecked(name))
 }
 
-fn fact_to(factset: &str, computed: &str) -> Rewrite<RelationName> {
+pub fn fact_to(factset: &str, computed: &str) -> Rewrite<RelationName> {
     FactTo {
         factset: RelationName::new_unchecked(factset),
         computed: RelationName::new_unchecked(computed),
     }
 }
 
-fn union(
+pub fn union(
     first: Rewrite<RelationName>,
     rest: impl IntoIterator<Item = Rewrite<RelationName>>,
 ) -> Rewrite<RelationName> {
     Union(NonEmpty::with_rest(first, rest.into_iter().collect()))
 }
 
-fn intersection(
+pub fn intersection(
     first: Rewrite<RelationName>,
     rest: impl IntoIterator<Item = Rewrite<RelationName>>,
 ) -> Rewrite<RelationName> {
     Intersection(NonEmpty::with_rest(first, rest.into_iter().collect()))
 }
 
-fn exclusion(
-    base: Rewrite<RelationName>,
-    excluded: Rewrite<RelationName>,
-) -> Rewrite<RelationName> {
+pub fn exclusion<N>(base: Rewrite<N>, excluded: Rewrite<N>) -> Rewrite<N> {
     Exclusion(Box::new(base), Box::new(excluded))
 }
 

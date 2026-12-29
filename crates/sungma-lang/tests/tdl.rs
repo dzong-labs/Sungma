@@ -9,17 +9,16 @@ use proptest::{collection::vec, prelude::*};
 use sungma::{
     name::{NameError, NamespaceName, RelationName},
     namespace::{Constraint, DEFAULT_REWRITE_DEPTH, Namespace, NamespaceError},
-    non_empty::NonEmpty,
     nonempty,
     problems::Problems,
-    rewrite::Rewrite::{self, Computed, Exclusion, FactTo, Intersection, This, Union},
+    rewrite::Rewrite::{self, Computed, FactTo, Intersection, This, Union},
 };
 use sungma_lang::tdl::{
     self, DEFAULT_MAX_ERRORS, ErrorKind, MAX_NAMESPACE_BYTES, MAX_QUOTE_BYTES, MAX_RELATION_BYTES,
     Named, NamedConstraint, NamespaceDocument, Place, Refusal, Settings, TdlError,
 };
 
-use grammar::DECLARED;
+use grammar::{DECLARED, exclusion, fact_to, intersection, name, union};
 
 /// The size the hostile documents are built to: far past any written
 /// document. The parser has no size limit of its own.
@@ -67,32 +66,6 @@ fn relation(name: &str) -> RelationName {
 
 fn namespace_name(name: &str) -> NamespaceName {
     NamespaceName::new_unchecked(name)
-}
-
-fn name(name: &str) -> Rewrite<RelationName> {
-    Computed(relation(name))
-}
-
-fn fact_to(factset: &str, computed: &str) -> Rewrite<RelationName> {
-    FactTo {
-        factset: relation(factset),
-        computed: relation(computed),
-    }
-}
-
-fn union(first: Rewrite<RelationName>, rest: Vec<Rewrite<RelationName>>) -> Rewrite<RelationName> {
-    Union(NonEmpty::with_rest(first, rest))
-}
-
-fn intersection(
-    first: Rewrite<RelationName>,
-    rest: Vec<Rewrite<RelationName>>,
-) -> Rewrite<RelationName> {
-    Intersection(NonEmpty::with_rest(first, rest))
-}
-
-fn exclusion<N>(base: Rewrite<N>, excluded: Rewrite<N>) -> Rewrite<N> {
-    Exclusion(Box::new(base), Box::new(excluded))
 }
 
 /// The full names of a document's namespaces, in document order.
@@ -787,7 +760,7 @@ namespace: folder
 
 fn references_of(document: &NamespaceDocument) -> Vec<String> {
     document
-        .references
+        .references()
         .iter()
         .map(ToString::to_string)
         .collect()
@@ -824,10 +797,10 @@ namespace: folder
         ]
     );
     // A reference to the namespace itself isn't listed.
-    assert!(folder.references.is_empty());
+    assert!(folder.references().is_empty());
     let document = one("namespace: user
 ")?;
-    assert!(document.references.is_empty());
+    assert!(document.references().is_empty());
     // Each reference holds its parts, by full name.
     let document = one("theory: t
 namespace: a
@@ -835,7 +808,7 @@ namespace: a
   p<b>
 ")?;
     assert_eq!(
-        document.references,
+        document.references(),
         [
             tdl::Reference {
                 namespace: namespace_name("t.b"),
@@ -882,6 +855,40 @@ fn references_are_found_in_a_rewrite_of_any_depth() -> TestResult {
         assert_eq!(found, ["folder", "folder#v"]);
         Ok(())
     })
+}
+
+#[test]
+fn pairs_followed_many_times_are_listed_and_reported_once() -> TestResult {
+    let document = one("namespace: a
+  p<b#m, b#n, c>
+  q<b>
+  v: (p, r) | (p, r) | (q, r)
+  w: (p, r) | (p, s)
+")?;
+    assert_eq!(
+        references_of(&document),
+        ["b#m", "b#n", "c", "b", "b#r", "c#r", "b#s", "c#s"]
+    );
+    let errors = refused(
+        "namespace: a
+  p<a, a#v, b>
+  q<a>
+  v: (p, x) | (p, x) | (q, x)
+  w: (p, x) | (p, x)
+",
+    )?;
+    let found: Vec<_> = errors
+        .iter()
+        .map(|error| (error.relation.as_deref(), error.kind.to_string()))
+        .collect();
+    let follows = |relation| {
+        format!("relation '{relation}' follows 'x', which namespace 'a' doesn't declare")
+    };
+    assert_eq!(
+        found,
+        [(Some("v"), follows("v")), (Some("w"), follows("w"))]
+    );
+    Ok(())
 }
 
 // Warnings.
@@ -1710,6 +1717,26 @@ fn capped(text: &str, cap: usize) -> TestResult<Vec<TdlError>> {
     Ok(refusal.0)
 }
 
+#[test]
+fn an_error_cap_of_any_size_is_held() -> TestResult {
+    let text = format!("namespace: t\n{}", undeclared(3));
+    assert_eq!(capped(&text, usize::MAX)?.len(), 3);
+    Ok(())
+}
+
+#[test]
+fn a_header_isnt_read_inside_a_malformed_name() -> TestResult {
+    for text in [
+        "x-namespace: f\nnamespace: t\n",
+        "x.theory: f\nnamespace: t\n",
+    ] {
+        let error = only(text)?;
+        assert_eq!(error.place, place(1, 1), "{text:?}");
+        assert_eq!(error.namespace, None, "{text:?}");
+    }
+    Ok(())
+}
+
 /// `count` relations naming an undeclared one, an error each.
 fn undeclared(count: usize) -> String {
     (0..count)
@@ -1857,6 +1884,46 @@ fn an_error_quotes_a_bounded_and_escaped_cut() -> TestResult {
     assert!(error.to_string().len() < 300, "{error}");
     let error = only(&format!("namespace: t\n  r<{long}#a>"))?;
     assert!(error.to_string().len() < 300, "{error}");
+    Ok(())
+}
+
+/// Room for an error's text and the few quotes it holds.
+const ERROR_BYTES: usize = 6 * MAX_QUOTE_BYTES;
+
+#[test]
+fn a_huge_failed_theory_name_is_quoted_cut_in_every_name_under_it() -> TestResult {
+    let theory = format!("{}.x", "t".repeat(100_000));
+    let constraints: Vec<_> = (0..1000).map(|i| format!("n{i}, n{i}")).collect();
+    let errors = refused(&format!(
+        "theory: {theory}\nnamespace: a\n  r<{}>\n",
+        constraints.join(", ")
+    ))?;
+    assert!(errors.len() > DEFAULT_MAX_ERRORS / 2);
+    let cut = format!("{}...", "t".repeat(MAX_QUOTE_BYTES - 3));
+    for error in &errors {
+        assert!(error.to_string().len() < ERROR_BYTES, "{error}");
+    }
+    let duplicate = errors.get(1).ok_or("a duplicate constraint")?;
+    assert_eq!(duplicate.namespace.as_deref(), Some(cut.as_str()));
+    assert_eq!(
+        duplicate.kind.to_string(),
+        format!("relation 'r' declares constraint '{cut}' more than once")
+    );
+    Ok(())
+}
+
+#[test]
+fn a_huge_malformed_relation_name_is_quoted_cut_in_every_problem() -> TestResult {
+    let relation = format!("r-{}", "r".repeat(100_000));
+    let targets: Vec<_> = (0..1000).map(|i| format!("x{i}")).collect();
+    let errors = refused(&format!(
+        "namespace: a\n  {relation}: {}\n",
+        targets.join(" | ")
+    ))?;
+    assert_eq!(errors.len(), DEFAULT_MAX_ERRORS + 1);
+    for error in &errors {
+        assert!(error.to_string().len() < ERROR_BYTES, "{error}");
+    }
     Ok(())
 }
 
@@ -2316,7 +2383,6 @@ fn built(
         })
         .collect();
     Ok(NamespaceDocument {
-        references: Vec::new(),
         namespace: namespace_name(namespace),
         relations: Namespace::new(relations)?,
     })
@@ -2511,7 +2577,6 @@ fn the_printer_prints_a_rewrite_past_the_depth_limit() -> TestResult {
     }
     let with = |rewrite: Rewrite<RelationName>| -> TestResult<NamespaceDocument> {
         Ok(NamespaceDocument {
-            references: Vec::new(),
             namespace: namespace_name("t"),
             relations: Namespace::with_depth(
                 vec![(relation("r"), rewrite, vec![Constraint::Identity])],
@@ -2561,7 +2626,6 @@ fn a_rewrite_a_million_deep_prints_without_a_crash() -> TestResult {
                 rewrite = exclusion(This, rewrite);
             }
             let document = NamespaceDocument {
-                references: Vec::new(),
                 namespace: namespace_name("t"),
                 relations: Namespace::with_depth(
                     vec![(relation("r"), rewrite, vec![Constraint::Identity])],
@@ -2726,7 +2790,7 @@ type Generated = Vec<(RelationName, Rewrite<RelationName>, Constraints)>;
 fn relations(own: &'static str) -> impl Strategy<Value = Generated> {
     let declared = move |at| {
         (tree(at), constraints(own)).prop_map(|(tree, constraints)| {
-            let constraints = if reads_this(&tree) {
+            let constraints = if tree.reads_this() {
                 constraints
             } else {
                 Ok(vec![])
@@ -2742,16 +2806,6 @@ fn relations(own: &'static str) -> impl Strategy<Value = Generated> {
             .map(|(name, (tree, constraints))| (name, tree, constraints))
             .collect()
     })
-}
-
-/// Whether a rewrite reads `this`.
-fn reads_this<R>(rewrite: &Rewrite<R>) -> bool {
-    match rewrite {
-        This => true,
-        Computed(_) | FactTo { .. } => false,
-        Union(operands) | Intersection(operands) => operands.iter().any(reads_this),
-        Exclusion(base, excluded) => reads_this(base) || reads_this(excluded),
-    }
 }
 
 /// Namespaces under no theory, one, or several, each named once.
@@ -2792,7 +2846,6 @@ proptest! {
                 relations.push((relation, tree, constraints?));
             }
             documents.push(NamespaceDocument {
-                references: Vec::new(),
                 namespace: namespace_name(name),
                 relations: Namespace::new(relations)?,
             });
@@ -2957,7 +3010,6 @@ fn a_namespace_built_far_larger_than_a_document_is_checked_without_a_crash() -> 
     let start = Instant::now();
     let chain = Namespace::new(relations)?;
     let document = NamespaceDocument {
-        references: Vec::new(),
         namespace: namespace_name("t"),
         relations: chain,
     };

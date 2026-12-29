@@ -26,9 +26,13 @@
 //! A namespace doesn't know its own name or the other namespaces, so the
 //! checks that reach past it, a constraint `namespace#relation` and the
 //! relation a fact-to-subjectset follows, are made by
-//! [`Namespace::references`], against whatever namespaces the caller knows.
+//! [`Namespace::references`], against whatever namespaces the caller knows,
+//! or by [`Namespace::own_references`] for those back to itself.
+//!
+//! Every name a [`NamespaceError`] carries is [`quote`]d.
 
 use std::{
+    cell::LazyCell,
     collections::{HashMap, HashSet, VecDeque, hash_map::Entry},
     fmt::{self, Display},
     hash::Hash,
@@ -40,6 +44,7 @@ use thiserror::Error;
 use crate::{
     graph::Subject,
     id::{NamespaceId, RelationId},
+    name::quote,
     problems::Problems,
     rewrite::Rewrite,
 };
@@ -47,6 +52,10 @@ use crate::{
 /// How deeply rewrite operators may nest unless a caller says otherwise. A
 /// leaf is one level.
 pub const DEFAULT_REWRITE_DEPTH: usize = 100;
+
+/// The identity constraint as it's written. A name can't start with `@`, so
+/// it can never be a namespace.
+pub const IDENTITY: &str = "@identity";
 
 #[derive(Debug, Error, PartialEq, Eq)]
 pub enum NamespaceError {
@@ -89,6 +98,8 @@ pub enum NamespaceError {
         namespace: String,
         followed: String,
     },
+    #[error("more than {0} problems, the rest not listed")]
+    TooManyProblems(usize),
 }
 
 /// A problem with a namespace, at the position of the relation it was found
@@ -161,7 +172,7 @@ impl Constraint {
 impl<N: Display, R: Display> Display for Constraint<N, R> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Constraint::Identity => f.write_str("@identity"),
+            Constraint::Identity => f.write_str(IDENTITY),
             Constraint::Resource(namespace) => namespace.fmt(f),
             Constraint::Subjectset(namespace, relation) => write!(f, "{namespace}#{relation}"),
         }
@@ -242,7 +253,8 @@ where
         let mut index = HashMap::new();
         for (at, relation) in relations.iter().enumerate() {
             if index.insert(relation.name.clone(), at).is_some() {
-                return Err(NamespaceError::DuplicateRelation(relation.name.to_string()));
+                let name = quote(&relation.name.to_string());
+                return Err(NamespaceError::DuplicateRelation(name));
             }
         }
         Ok(Self { relations, index })
@@ -319,6 +331,7 @@ where
     /// plain resource constraint, which nothing judges, isn't one.
     pub fn judged(&self) -> Vec<&N> {
         let mut seen = HashSet::new();
+        let mut factsets = HashSet::new();
         let mut judged = Vec::new();
         let mut judge = |namespace| {
             if seen.insert(namespace) {
@@ -331,9 +344,10 @@ where
                     judge(namespace);
                 }
             }
-            let mut followed = Vec::new();
-            fact_tos(&relation.rewrite, &mut followed);
-            for (factset, _) in followed {
+            for (factset, _) in relation.rewrite.fact_tos() {
+                if !factsets.insert(factset) {
+                    continue;
+                }
                 let constraints = self.constraints(factset).iter();
                 constraints
                     .filter_map(Constraint::namespace)
@@ -417,8 +431,33 @@ where
     /// This namespace answers for references to itself. `declares` answers
     /// for every other: whether namespace `N` declares relation `R`, or
     /// `None` when the caller doesn't know that namespace and leaves the
-    /// reference to be checked elsewhere.
-    pub fn references(&self, own: &N, declares: impl Fn(&N, &R) -> Option<bool>) -> Vec<Problem> {
+    /// reference to be checked elsewhere. The search stops at `most`
+    /// problems, since there can be one for each constraint times each
+    /// relation followed.
+    pub fn references(
+        &self,
+        own: &N,
+        declares: impl Fn(&N, &R) -> Option<bool>,
+        most: usize,
+    ) -> Vec<Problem> {
+        self.references_to(own, declares, |_| true, most)
+    }
+
+    /// What [`references`](Self::references) reports when the caller knows
+    /// no other namespace, in time linear in the namespace's size.
+    pub fn own_references(&self, own: &N) -> Vec<Problem> {
+        self.references_to(own, |_, _| None, |namespace| namespace == own, usize::MAX)
+    }
+
+    /// [`references`](Self::references), following fact-to-subjectsets only
+    /// into the namespaces `followed_into` keeps.
+    fn references_to(
+        &self,
+        own: &N,
+        declares: impl Fn(&N, &R) -> Option<bool>,
+        followed_into: impl Fn(&N) -> bool,
+        most: usize,
+    ) -> Vec<Problem> {
         let undeclared = |namespace: &N, relation: &R| {
             let declared = if namespace == own {
                 Some(self.index.contains_key(relation))
@@ -427,33 +466,64 @@ where
             };
             declared == Some(false)
         };
+        // Each factset's namespaces, each once, so its constraints are read
+        // once however many fact-to-subjectsets name it.
+        let factsets: HashMap<&R, Vec<&N>> = self
+            .relations
+            .iter()
+            .map(|declared| {
+                let mut seen = HashSet::new();
+                let namespaces = declared
+                    .constraints
+                    .iter()
+                    .filter_map(Constraint::namespace)
+                    .filter(|namespace| followed_into(namespace) && seen.insert(*namespace))
+                    .collect();
+                (&declared.name, namespaces)
+            })
+            .collect();
+        // The namespaces that lack what a `(factset, computed)` follows.
+        let mut lacking: HashMap<(&R, &R), Vec<&N>> = HashMap::new();
         let mut problems = Vec::new();
         for (at, declared) in self.relations.iter().enumerate() {
-            let name = || declared.name.to_string();
+            let name = LazyCell::new(|| quote(&declared.name.to_string()));
             for constraint in &declared.constraints {
                 if let Constraint::Subjectset(namespace, relation) = constraint
                     && undeclared(namespace, relation)
                 {
                     let error = NamespaceError::UndeclaredConstraint {
-                        relation: name(),
-                        constraint: constraint.to_string(),
+                        relation: name.clone(),
+                        constraint: quote(&constraint.to_string()),
                     };
                     problems.push(Problem { at, error });
+                    if problems.len() >= most {
+                        return problems;
+                    }
                 }
             }
-            let mut followed = Vec::new();
-            fact_tos(&declared.rewrite, &mut followed);
+            let mut walked = HashSet::new();
             let mut reported = HashSet::new();
-            for (factset, computed) in followed {
-                let namespaces = self.constraints(factset).iter();
-                for namespace in namespaces.filter_map(Constraint::namespace) {
-                    if undeclared(namespace, computed) && reported.insert((namespace, computed)) {
+            for (factset, computed) in declared.rewrite.fact_tos() {
+                if !walked.insert((factset, computed)) {
+                    continue;
+                }
+                let namespaces = lacking.entry((factset, computed)).or_insert_with(|| {
+                    let namespaces = factsets.get(factset).into_iter().flatten().copied();
+                    namespaces
+                        .filter(|namespace| undeclared(namespace, computed))
+                        .collect()
+                });
+                for &namespace in namespaces.iter() {
+                    if reported.insert((namespace, computed)) {
                         let error = NamespaceError::UndeclaredFollowed {
-                            relation: name(),
-                            namespace: namespace.to_string(),
-                            followed: computed.to_string(),
+                            relation: name.clone(),
+                            namespace: quote(&namespace.to_string()),
+                            followed: quote(&computed.to_string()),
                         };
                         problems.push(Problem { at, error });
+                        if problems.len() >= most {
+                            return problems;
+                        }
                     }
                 }
             }
@@ -496,12 +566,19 @@ fn problems<R: Eq + Hash + Display, N: Eq + Hash + Display>(
     let mut problem = |at, error| problems.push(Problem { at, error });
     for (at, (relation, ..)) in relations.iter().enumerate() {
         if declared.get(relation) != Some(&at) {
-            problem(at, NamespaceError::DuplicateRelation(relation.to_string()));
+            let name = quote(&relation.to_string());
+            problem(at, NamespaceError::DuplicateRelation(name));
         }
     }
     let mut edges = vec![Vec::new(); relations.len()];
     for (at, (relation, rewrite, constraints)) in relations.iter().enumerate() {
-        for error in constraint_problems(relation, constraints) {
+        // Quoted once, however many problems name it.
+        let name = LazyCell::new(|| quote(&relation.to_string()));
+        for constraint in repeated(constraints) {
+            let error = NamespaceError::DuplicateConstraint {
+                relation: name.clone(),
+                constraint: quote(&constraint.to_string()),
+            };
             problem(at, error);
         }
         if let Err(error) = check_tree(rewrite, 1, depth) {
@@ -512,14 +589,18 @@ fn problems<R: Eq + Hash + Display, N: Eq + Hash + Display>(
         }
         let mut computed = Vec::new();
         let mut factsets = Vec::new();
-        let reads_this = named(rewrite, &mut computed, &mut factsets);
+        for leaf in rewrite.leaves() {
+            match leaf {
+                Rewrite::Computed(target) => computed.push(target),
+                Rewrite::FactTo { factset, .. } => factsets.push(factset),
+                _ => {}
+            }
+        }
+        let reads_this = rewrite.reads_this();
         if reads_this && constraints.is_empty() {
-            problem(at, NamespaceError::Unconstrained(relation.to_string()));
+            problem(at, NamespaceError::Unconstrained(name.clone()));
         } else if !reads_this && !constraints.is_empty() {
-            problem(
-                at,
-                NamespaceError::ConstrainedComputed(relation.to_string()),
-            );
+            problem(at, NamespaceError::ConstrainedComputed(name.clone()));
         }
         let mut dangling = HashSet::new();
         for target in computed.iter().chain(&factsets) {
@@ -527,8 +608,8 @@ fn problems<R: Eq + Hash + Display, N: Eq + Hash + Display>(
                 problem(
                     at,
                     NamespaceError::DanglingReference {
-                        relation: relation.to_string(),
-                        target: target.to_string(),
+                        relation: name.clone(),
+                        target: quote(&target.to_string()),
                     },
                 );
             }
@@ -547,7 +628,7 @@ fn problems<R: Eq + Hash + Display, N: Eq + Hash + Display>(
     for cycle in components.cycles {
         let path = cycle
             .iter()
-            .map(|&at| relations[at].0.to_string())
+            .map(|&at| quote(&relations[at].0.to_string()))
             .collect();
         problem(cycle[0], NamespaceError::RewriteCycle { path });
     }
@@ -555,21 +636,15 @@ fn problems<R: Eq + Hash + Display, N: Eq + Hash + Display>(
     problems
 }
 
-/// Reports each constraint declared twice once.
-fn constraint_problems<R: Eq + Hash + Display, N: Eq + Hash + Display>(
-    relation: &R,
+/// Each constraint declared more than once, once.
+fn repeated<N: Eq + Hash, R: Eq + Hash>(
     constraints: &[Constraint<N, R>],
-) -> Vec<NamespaceError> {
+) -> impl Iterator<Item = &Constraint<N, R>> {
     let mut seen = HashSet::new();
     let mut twice = HashSet::new();
     constraints
         .iter()
-        .filter(|constraint| !seen.insert(*constraint) && twice.insert(*constraint))
-        .map(|constraint| NamespaceError::DuplicateConstraint {
-            relation: relation.to_string(),
-            constraint: constraint.to_string(),
-        })
-        .collect()
+        .filter(move |constraint| !seen.insert(*constraint) && twice.insert(*constraint))
 }
 
 /// Refuses nesting past `depth`.
@@ -586,55 +661,6 @@ fn check_tree<R>(rewrite: &Rewrite<R>, level: usize, depth: usize) -> Result<(),
         Rewrite::Exclusion(base, excluded) => {
             check_tree(base, level + 1, depth)?;
             check_tree(excluded, level + 1, depth)
-        }
-    }
-}
-
-/// The relations of its own namespace that `rewrite` names: computed
-/// subjectsets into `computed`, and factsets into `factsets`. Whether the
-/// rewrite reads `this`.
-fn named<'r, R>(
-    rewrite: &'r Rewrite<R>,
-    computed: &mut Vec<&'r R>,
-    factsets: &mut Vec<&'r R>,
-) -> bool {
-    match rewrite {
-        Rewrite::This => true,
-        Rewrite::Computed(relation) => {
-            computed.push(relation);
-            false
-        }
-        Rewrite::FactTo { factset, .. } => {
-            factsets.push(factset);
-            false
-        }
-        Rewrite::Union(operands) | Rewrite::Intersection(operands) => {
-            let mut this = false;
-            for operand in operands {
-                this |= named(operand, computed, factsets);
-            }
-            this
-        }
-        Rewrite::Exclusion(base, excluded) => {
-            let base = named(base, computed, factsets);
-            named(excluded, computed, factsets) || base
-        }
-    }
-}
-
-/// Each `(factset, computed)` pair of the fact-to-subjectsets in `rewrite`.
-fn fact_tos<'r, R>(rewrite: &'r Rewrite<R>, found: &mut Vec<(&'r R, &'r R)>) {
-    match rewrite {
-        Rewrite::This | Rewrite::Computed(_) => {}
-        Rewrite::FactTo { factset, computed } => found.push((factset, computed)),
-        Rewrite::Union(operands) | Rewrite::Intersection(operands) => {
-            for operand in operands {
-                fact_tos(operand, found);
-            }
-        }
-        Rewrite::Exclusion(base, excluded) => {
-            fact_tos(base, found);
-            fact_tos(excluded, found);
         }
     }
 }

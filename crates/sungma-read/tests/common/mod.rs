@@ -67,11 +67,7 @@ pub fn dynamodb_url() -> Option<String> {
 /// The routes on a table of their own, deleted once the routes are
 /// dropped.
 async fn dynamodb(url: &str) -> TestResult<Router> {
-    let table = testkit::table(url, env!("CARGO_PKG_NAME"))
-        .await
-        .map_err(|error| {
-            format!("DynamoDB Local at {url} refused a table; run scripts/dynamodb.sh: {error}")
-        })?;
+    let table = testkit::table(url, env!("CARGO_PKG_NAME")).await?;
     let table = DynamoTable::new(table);
     Ok(app(table.clone(), table))
 }

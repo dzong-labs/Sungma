@@ -4,7 +4,6 @@
 
 use std::thread;
 
-use sungma_table::TableError;
 use uuid::Uuid;
 
 use crate::{Table, local};
@@ -16,11 +15,13 @@ pub fn name(prefix: &str) -> String {
 
 /// A new table on DynamoDB Local at `endpoint`, named by [`name`], and
 /// deleted once it and every clone of it are dropped.
-pub async fn table(endpoint: &str, prefix: &str) -> Result<Table, TableError> {
+pub async fn table(endpoint: &str, prefix: &str) -> Result<Table, String> {
     let name = name(prefix);
     let scratch = Scratch::new(endpoint, &name);
     let table = Table::new(local(endpoint), name);
-    table.create().await?;
+    table.create().await.map_err(|error| {
+        format!("DynamoDB Local at {endpoint} refused a table; run scripts/dynamodb.sh: {error}")
+    })?;
     Ok(table.scratch(scratch))
 }
 

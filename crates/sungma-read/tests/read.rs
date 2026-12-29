@@ -27,13 +27,10 @@ use sungma_write::{
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-type Print = fn(&NamespaceName, &Namespace<RelationName, NamespaceName>) -> Result<String, String>;
+type Print = fn(&NamespaceName, &Namespace<RelationName, NamespaceName>) -> String;
 
-fn print(
-    name: &NamespaceName,
-    relations: &Namespace<RelationName, NamespaceName>,
-) -> Result<String, String> {
-    Ok(tdl::print(&[(name, relations)]))
+fn print(name: &NamespaceName, relations: &Namespace<RelationName, NamespaceName>) -> String {
+    tdl::print(&[(name, relations)])
 }
 
 struct World {

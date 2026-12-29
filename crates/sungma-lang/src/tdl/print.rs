@@ -2,15 +2,14 @@
 //! reads back as equal namespaces, the same namespaces always as the same
 //! text.
 
-use std::fmt::Write;
+use std::{convert::Infallible, fmt::Write};
 
 use sungma::{
     name::{NamespaceName, RelationName},
-    namespace::Constraint,
     rewrite::Rewrite,
 };
 
-use super::{IDENTITY, Named, NamedConstraint, OUTSIDE};
+use super::{Named, NamedConstraint, OUTSIDE};
 
 /// Writes namespaces as a document that [`parse`](super::parse) reads back
 /// as equal namespaces, as `docs/specs/theory-documents.md` says: namespaces
@@ -76,41 +75,38 @@ fn namespace(text: &mut String, theory: Option<&str>, relations: &Named) {
             .map(|constraint| written_constraint(constraint, theory))
             .collect();
         constraints.sort();
-        let mut expression = String::new();
-        self::expression(&mut expression, rewrite);
-        let _ = match (constraints.is_empty(), expression == "this") {
-            (true, _) => writeln!(text, "  {relation}: {expression}"),
-            (false, true) => writeln!(text, "  {relation}<{}>", constraints.join(", ")),
-            (false, false) => writeln!(
-                text,
-                "  {relation}<{}>: {expression}",
-                constraints.join(", ")
-            ),
-        };
+        let _ = write!(text, "  {relation}");
+        if !constraints.is_empty() {
+            let _ = write!(text, "<{}>", constraints.join(", "));
+        }
+        if constraints.is_empty() || !matches!(alone(rewrite), Rewrite::This) {
+            text.push_str(": ");
+            expression(text, rewrite);
+        }
+        text.push('\n');
     }
 }
 
 /// A constraint as written under `theory`: the theory's name and dot taken
 /// off a namespace in it, and `..` before one outside it.
 fn written_constraint(constraint: &NamedConstraint, theory: Option<&str>) -> String {
-    let named = |name: &NamespaceName| {
-        let name = name.as_str();
-        match theory {
-            None => name.to_owned(),
-            Some(theory) => match name
-                .strip_prefix(theory)
-                .and_then(|rest| rest.strip_prefix('.'))
-            {
-                Some(rest) => rest.to_owned(),
-                None => format!("{OUTSIDE}{name}"),
-            },
-        }
-    };
-    match constraint {
-        Constraint::Identity => IDENTITY.to_owned(),
-        Constraint::Resource(name) => named(name),
-        Constraint::Subjectset(name, relation) => format!("{}#{relation}", named(name)),
-    }
+    let Ok(written) = constraint.try_map(
+        &mut |name: &NamespaceName| {
+            let name = name.as_str();
+            Ok::<_, Infallible>(match theory {
+                None => name.to_owned(),
+                Some(theory) => match name
+                    .strip_prefix(theory)
+                    .and_then(|rest| rest.strip_prefix('.'))
+                {
+                    Some(rest) => rest.to_owned(),
+                    None => format!("{OUTSIDE}{name}"),
+                },
+            })
+        },
+        &mut |relation: &RelationName| Ok(relation.clone()),
+    );
+    written.to_string()
 }
 
 /// What is left to write of a rewrite: a node, in parentheses or not, or

@@ -171,8 +171,7 @@ impl Entry {
 fn row_constraint(constraint: &Constraint) -> String {
     match constraint {
         Constraint::Identity => IDENTITY.to_owned(),
-        Constraint::Resource(namespace) => namespace.0.to_string(),
-        Constraint::Subjectset(namespace, relation) => format!("{}#{}", namespace.0, relation.0),
+        named => named.to_string(),
     }
 }
 

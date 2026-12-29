@@ -29,7 +29,8 @@
 //! Each namespace is checked on its own. A reference to another namespace,
 //! through a constraint or a fact-to-subjectset, isn't checked, whether that
 //! namespace is in the document or not; it's left to the namespace write.
-//! Each namespace comes with its [`references`] to others.
+//! [`NamespaceDocument::references`] lists a namespace's references to
+//! others.
 //!
 //! A [`Warning`] marks something legal that probably isn't meant, and never
 //! refuses a document: a constraint written without `..` naming a namespace
@@ -40,7 +41,7 @@ mod print;
 mod rewrite;
 
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fmt::{self, Display},
 };
 
@@ -50,7 +51,7 @@ pub use print::print;
 pub use rewrite::{ErrorKind, Place};
 pub use sungma::{
     name::{MAX_NAMESPACE_BYTES, MAX_QUOTE_BYTES, MAX_RELATION_BYTES},
-    namespace::DEFAULT_REWRITE_DEPTH,
+    namespace::{DEFAULT_REWRITE_DEPTH, IDENTITY},
 };
 use sungma::{
     name::{NameError, NamespaceName, RelationName, quote},
@@ -59,15 +60,11 @@ use sungma::{
     rewrite::Rewrite,
 };
 
-use rewrite::{Failure, Lexeme, Parser, Token, lex, quoted, reads_this, syntax};
+use rewrite::{Cursor, Failure, Lexeme, Parser, Token, lex, syntax};
 
 /// How many errors a refused document reports, by default, before
 /// [`ErrorKind::TooManyErrors`].
 pub const DEFAULT_MAX_ERRORS: usize = 50;
-
-/// The identity constraint. A name can't start with `@`, so it can never
-/// be a namespace.
-pub const IDENTITY: &str = "@identity";
 
 /// What marks a constraint's namespace name as full, outside the theory.
 pub const OUTSIDE: &str = "..";
@@ -105,9 +102,18 @@ impl Default for Settings {
 pub struct NamespaceDocument {
     pub namespace: NamespaceName,
     pub relations: Named,
+}
+
+impl NamespaceDocument {
     /// Its references to other namespaces, unchecked, as [`references`]
     /// finds them.
-    pub references: Vec<Reference>,
+    pub fn references(&self) -> Vec<Reference> {
+        references(&self.namespace, &self.relations)
+    }
+
+    pub fn into_parts(self) -> (NamespaceName, Named) {
+        (self.namespace, self.relations)
+    }
 }
 
 /// A reference from one namespace to another, by full name: a namespace a
@@ -136,8 +142,7 @@ impl Display for Reference {
 /// the relation it follows. A reference to `own` isn't one; the parser has
 /// checked it.
 ///
-/// Walks each rewrite with a stack of its own, so a tree of any depth
-/// can't overflow the stack.
+/// A rewrite of any depth can't overflow the stack.
 pub fn references(own: &NamespaceName, relations: &Named) -> Vec<Reference> {
     let mut seen = HashSet::new();
     let mut found = Vec::new();
@@ -153,6 +158,10 @@ pub fn references(own: &NamespaceName, relations: &Named) -> Vec<Reference> {
             found.push(reference);
         }
     };
+    // Each factset's namespaces, each once, and each `(factset, followed)`
+    // once, so a pair written many times costs one walk.
+    let mut factsets = HashMap::new();
+    let mut walked = HashSet::new();
     for (relation, rewrite) in relations.relations() {
         for constraint in relations.constraints(relation) {
             match constraint {
@@ -161,23 +170,20 @@ pub fn references(own: &NamespaceName, relations: &Named) -> Vec<Reference> {
                 Constraint::Subjectset(namespace, set) => refer(namespace, Some(set)),
             }
         }
-        let mut stack = vec![rewrite];
-        while let Some(rewrite) = stack.pop() {
-            match rewrite {
-                Rewrite::This | Rewrite::Computed(_) => {}
-                Rewrite::FactTo { factset, computed } => {
-                    let factsets = relations.constraints(factset).iter();
-                    for namespace in factsets.filter_map(Constraint::namespace) {
-                        refer(namespace, Some(computed));
-                    }
-                }
-                Rewrite::Union(operands) | Rewrite::Intersection(operands) => {
-                    stack.extend(operands.iter().rev());
-                }
-                Rewrite::Exclusion(base, excluded) => {
-                    stack.push(excluded);
-                    stack.push(base);
-                }
+        for (factset, computed) in rewrite.fact_tos() {
+            if !walked.insert((factset, computed)) {
+                continue;
+            }
+            let namespaces: &Vec<_> = factsets.entry(factset).or_insert_with(|| {
+                let mut seen = HashSet::new();
+                let constraints = relations.constraints(factset).iter();
+                constraints
+                    .filter_map(Constraint::namespace)
+                    .filter(|namespace| seen.insert(*namespace))
+                    .collect()
+            });
+            for &namespace in namespaces {
+                refer(namespace, Some(computed));
             }
         }
     }
@@ -270,7 +276,8 @@ pub fn parse(text: &str) -> Result<Parsed, Refusal> {
 /// Like [`parse`], with `settings`.
 ///
 /// Linear in the document's length: one pass to lex it, one to parse it, and
-/// [`Namespace::with_depth`]'s linear check of each namespace.
+/// [`Namespace::with_depth`]'s and [`Namespace::own_references`]'s linear
+/// checks of each namespace.
 pub fn parse_with(text: &str, settings: Settings) -> Result<Parsed, Refusal> {
     if text.starts_with('\u{feff}') {
         return Err(Problems(vec![unplaced(ErrorKind::ByteOrderMark)]));
@@ -278,8 +285,7 @@ pub fn parse_with(text: &str, settings: Settings) -> Result<Parsed, Refusal> {
     let lexemes = lex(text);
     let mut reader = Reader {
         text,
-        lexemes: &lexemes,
-        at: 0,
+        cursor: Cursor::new(&lexemes, 0, lexemes.len() - 1),
         depth: settings.depth,
         cap: settings.errors,
         errors: Vec::new(),
@@ -322,11 +328,6 @@ fn unplaced(kind: ErrorKind) -> TdlError {
     }
 }
 
-/// A namespace name of the grammar.
-pub(crate) fn namespace_name(text: &str) -> Result<NamespaceName, NameError> {
-    text.parse()
-}
-
 /// A constraint as a document writes it outside any theory: `@identity`,
 /// a namespace name, or a namespace name and a relation name joined by
 /// `#`, the namespace name optionally after `..`, which changes nothing
@@ -347,21 +348,27 @@ enum Theory {
 }
 
 impl Theory {
+    /// A failed theory, keeping no more of its name than a quote can show,
+    /// as the name is copied before every name under it.
+    fn failed(name: &str) -> Self {
+        Theory::Failed(name.chars().take(MAX_QUOTE_BYTES + 1).collect())
+    }
+
     /// The full name of a namespace written as `written`, or the error that
     /// refuses it with the name kept, unchecked, for the checks that follow.
     fn qualify(&self, written: &str) -> Result<NamespaceName, (NameError, NamespaceName)> {
         let unchecked = |name: String| NamespaceName::new_unchecked(name);
         match self {
-            Theory::None => {
-                namespace_name(written).map_err(|error| (error, unchecked(written.to_owned())))
-            }
+            Theory::None => written
+                .parse()
+                .map_err(|error| (error, unchecked(written.to_owned()))),
             Theory::Named(theory) => {
                 let full = format!("{theory}.{written}");
-                namespace_name(&full).map_err(|error| (error, unchecked(full)))
+                full.parse().map_err(|error| (error, unchecked(full)))
             }
             Theory::Failed(theory) => {
                 let full = unchecked(format!("{theory}.{written}"));
-                match namespace_name(written) {
+                match written.parse::<NamespaceName>() {
                     Ok(_) => Ok(full),
                     Err(error) => Err((error, full)),
                 }
@@ -380,7 +387,7 @@ impl Theory {
         };
         let namespace = |written: &str| {
             match written.strip_prefix(OUTSIDE) {
-                Some(full) => namespace_name(full),
+                Some(full) => full.parse(),
                 None => self.qualify(written).map_err(|(error, _)| error),
             }
             .map_err(whole)
@@ -396,8 +403,7 @@ impl Theory {
 
 struct Reader<'l, 'a> {
     text: &'a str,
-    lexemes: &'l [Lexeme<'a>],
-    at: usize,
+    cursor: Cursor<'l, 'a>,
     depth: usize,
     /// How many errors are reported.
     cap: usize,
@@ -412,34 +418,31 @@ struct Reader<'l, 'a> {
 }
 
 impl<'a> Reader<'_, 'a> {
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "lexemes end in End, which reading never passes"
-    )]
-    fn peek(&self) -> Lexeme<'a> {
-        self.lexemes[self.at]
-    }
-
     fn token(&self, at: usize) -> Token {
-        self.lexemes
+        self.cursor
+            .lexemes
             .get(at)
             .map_or(Token::End, |lexeme| lexeme.token)
     }
 
-    fn next(&mut self) -> Lexeme<'a> {
-        let lexeme = self.peek();
-        if lexeme.token != Token::End {
-            self.at += 1;
-        }
-        lexeme
+    /// Whether the next lexeme is written against one it joins, as `rel` is
+    /// in `my-rel`.
+    fn inside_name(&self) -> bool {
+        let start = self.cursor.peek().start;
+        self.cursor
+            .at
+            .checked_sub(1)
+            .and_then(|at| self.cursor.lexemes.get(at))
+            .is_some_and(|before| joins(before.token) && before.end == start)
     }
 
     /// Whether `keyword:` comes next.
     fn at_keyword(&self, keyword: &str) -> bool {
-        let lexeme = self.peek();
+        let lexeme = self.cursor.peek();
         lexeme.token == Token::Name
             && lexeme.text == keyword
-            && self.token(self.at + 1) == Token::Colon
+            && !self.inside_name()
+            && self.token(self.cursor.at + 1) == Token::Colon
     }
 
     /// Whether a header, `namespace:` or `theory:`, comes next.
@@ -451,21 +454,15 @@ impl<'a> Reader<'_, 'a> {
     /// A header reads as one too, which only a relation named as a keyword
     /// could be. None starts inside a name, as at `rel` in `my-rel<`.
     fn at_relation(&self) -> bool {
-        let first = self.peek();
-        let inside = self
-            .at
-            .checked_sub(1)
-            .and_then(|at| self.lexemes.get(at))
-            .is_some_and(|before| joins(before.token) && before.end == first.start);
-        matches!(first.token, Token::Name | Token::This)
-            && !inside
+        matches!(self.cursor.peek().token, Token::Name | Token::This)
+            && !self.inside_name()
             && matches!(self.token(self.run_end()), Token::Less | Token::Colon)
     }
 
     /// Whether what comes next ends a relation: another relation, a
     /// header, or the end.
     fn at_boundary(&self) -> bool {
-        self.peek().token == Token::End || self.at_relation()
+        self.cursor.peek().token == Token::End || self.at_relation()
     }
 
     fn push(
@@ -485,9 +482,9 @@ impl<'a> Reader<'_, 'a> {
         // one more than the cap to show it was passed. A stable sort keeps
         // errors at the same place in the order found, so those kept are
         // the first that [`finish`](Self::finish) would sort them all into.
-        if self.errors.len() > 2 * self.cap {
+        if self.errors.len() > self.cap.saturating_mul(2) {
             self.errors.sort_by_key(|error| error.place);
-            self.errors.truncate(self.cap + 1);
+            self.errors.truncate(self.cap.saturating_add(1));
         }
     }
 
@@ -499,14 +496,14 @@ impl<'a> Reader<'_, 'a> {
     /// Skips lexemes until `stop` holds or the end. The end bounds the loop
     /// whatever `stop` says.
     fn skip_until(&mut self, stop: fn(&Self) -> bool) {
-        let end = self.lexemes.len() - 1;
-        for at in self.at..end {
-            self.at = at;
+        let end = self.cursor.lexemes.len() - 1;
+        for at in self.cursor.at..end {
+            self.cursor.at = at;
             if stop(self) {
                 return;
             }
         }
-        self.at = end;
+        self.cursor.at = end;
     }
 
     /// The lexemes written with no space between them from here, read as
@@ -515,7 +512,7 @@ impl<'a> Reader<'_, 'a> {
     /// when a relation does, so a missing name leaves the next relation or
     /// header alone.
     fn joined(&mut self) -> Option<(Lexeme<'a>, &'a str)> {
-        if !joins(self.peek().token) || self.at_relation() {
+        if !joins(self.cursor.peek().token) || self.at_relation() {
             return None;
         }
         Some(self.run())
@@ -529,10 +526,13 @@ impl<'a> Reader<'_, 'a> {
         reason = "a run starts with a lexeme that joins, so end is past at"
     )]
     fn run(&mut self) -> (Lexeme<'a>, &'a str) {
-        let first = self.peek();
+        let first = self.cursor.peek();
         let end = self.run_end();
-        self.at = end;
-        (first, &self.text[first.start..self.lexemes[end - 1].end])
+        self.cursor.at = end;
+        (
+            first,
+            &self.text[first.start..self.cursor.lexemes[end - 1].end],
+        )
     }
 
     /// Where the lexemes written with no space between them from here end:
@@ -540,9 +540,9 @@ impl<'a> Reader<'_, 'a> {
     /// as [`at_relation`](Self::at_relation) reads, so finding where every
     /// relation starts is linear.
     fn run_end(&self) -> usize {
-        let mut end = self.peek().start;
-        let mut next = self.at;
-        for lexeme in self.lexemes.iter().skip(self.at) {
+        let mut end = self.cursor.peek().start;
+        let mut next = self.cursor.at;
+        for lexeme in self.cursor.lexemes.iter().skip(self.cursor.at) {
             if !joins(lexeme.token) || lexeme.start != end {
                 break;
             }
@@ -554,11 +554,11 @@ impl<'a> Reader<'_, 'a> {
 
     fn document(&mut self) -> Vec<NamespaceDocument> {
         let mut theory = Theory::None;
-        let mut namespaces: Vec<(NamespaceDocument, Vec<Place>)> = Vec::new();
+        let mut namespaces = Vec::new();
         let mut seen = HashSet::new();
         // Each pass reads at least one lexeme, so the lexemes bound the passes
         // however the conditions inside read.
-        for _ in 0..self.lexemes.len() {
+        for _ in 0..self.cursor.lexemes.len() {
             // Every error from here on comes later in the document than
             // those already found, so once they pass the cap, reading on
             // would find none that are reported.
@@ -568,8 +568,8 @@ impl<'a> Reader<'_, 'a> {
             if self.at_keyword("theory") {
                 theory = self.theory();
             } else if self.at_keyword("namespace") {
-                let place = self.next().place;
-                self.next();
+                let place = self.cursor.next().place;
+                self.cursor.next();
                 // A name that fails is reported once, and isn't a duplicate
                 // of another that fails.
                 let name = match self.namespace_name(&theory) {
@@ -582,44 +582,38 @@ impl<'a> Reader<'_, 'a> {
                     }
                     Err(name) => name,
                 };
-                if let Some((relations, places)) = self.relations(&name, &theory) {
-                    if places.is_empty() {
+                if let Some(relations) = self.relations(&name, &theory) {
+                    if relations.relations().next().is_none() {
                         let kind = WarningKind::NoRelations(quote(name.as_str()));
                         self.warn(Some(&name), place, kind);
                     }
-                    let document = NamespaceDocument {
-                        references: references(&name, &relations),
+                    namespaces.push(NamespaceDocument {
                         namespace: name,
                         relations,
-                    };
-                    namespaces.push((document, places));
+                    });
                 }
-            } else if self.peek().token == Token::End {
+            } else if self.cursor.peek().token == Token::End {
                 break;
             } else {
-                let failure = syntax(self.next(), HEADER_OR_END);
+                let failure = syntax(self.cursor.next(), HEADER_OR_END);
                 self.push(None, None, failure);
                 self.skip_until(Self::at_header);
             }
         }
         if namespaces.is_empty() && self.errors.is_empty() {
-            let place = Some(self.peek().place);
+            let place = Some(self.cursor.peek().place);
             self.push(None, None, (place, ErrorKind::NoNamespace));
         }
-        self.references(&namespaces);
         namespaces
-            .into_iter()
-            .map(|(document, _)| document)
-            .collect()
     }
 
     /// A `theory:` line, which opens a section: the theory its namespaces
     /// are in.
     fn theory(&mut self) -> Theory {
-        let header = self.next().place;
-        self.next();
+        let header = self.cursor.next().place;
+        self.cursor.next();
         let Some((first, written)) = self.joined() else {
-            let failure = syntax(self.peek(), "a theory name");
+            let failure = syntax(self.cursor.peek(), "a theory name");
             self.push(None, None, failure);
             return Theory::Failed(String::new());
         };
@@ -627,18 +621,18 @@ impl<'a> Reader<'_, 'a> {
         if written.contains('.') {
             let kind = ErrorKind::DottedTheory(quote(written));
             self.push(None, None, (place, kind));
-            return Theory::Failed(written.to_owned());
+            return Theory::failed(written);
         }
         let name = match written.parse::<NamespaceName>() {
             Ok(name) => name,
             Err(error) => {
                 self.push(None, None, (place, ErrorKind::Name(error)));
-                return Theory::Failed(written.to_owned());
+                return Theory::failed(written);
             }
         };
         // Anything else after the name is reported where it is, as the
         // document goes on.
-        if self.peek().token == Token::End || self.at_keyword("theory") {
+        if self.cursor.peek().token == Token::End || self.at_keyword("theory") {
             let kind = ErrorKind::EmptyTheory(quote(name.as_str()));
             self.push(None, None, (Some(header), kind));
         }
@@ -657,7 +651,7 @@ impl<'a> Reader<'_, 'a> {
     /// never leaves.
     fn namespace_name(&mut self, theory: &Theory) -> Result<NamespaceName, NamespaceName> {
         let Some((first, written)) = self.joined() else {
-            let failure = syntax(self.peek(), "a namespace name");
+            let failure = syntax(self.cursor.peek(), "a namespace name");
             self.push(None, None, failure);
             return Err(NamespaceName::new_unchecked(""));
         };
@@ -668,48 +662,27 @@ impl<'a> Reader<'_, 'a> {
         })
     }
 
-    /// Checks each namespace's references to itself: a constraint naming
-    /// it, and a fact-to-subjectset whose factset names it in a constraint.
-    /// A reference to another namespace, in the document or not, is left to
-    /// the namespace write.
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "a problem's at is the position of one of the relations"
-    )]
-    fn references(&mut self, namespaces: &[(NamespaceDocument, Vec<Place>)]) {
-        for (document, places) in namespaces {
-            let (own, relations) = (&document.namespace, &document.relations);
-            let names: Vec<_> = relations.relations().map(|(name, _)| name).collect();
-            for Problem { at, error } in relations.references(own, |_, _| None) {
-                let kind = ErrorKind::Namespace(quoted(error));
-                let failure = (Some(places[at]), kind);
-                self.push(Some(own), Some(names[at].as_str()), failure);
-            }
-        }
-    }
-
     /// A namespace's relations, up to the next header or the end, checked
-    /// whole, with the place of each, or `None` when the checks refuse it.
-    /// Any error refuses the whole document, so a namespace returned beside
-    /// one never leaves.
+    /// whole, or `None` when the checks refuse it. Its references to itself,
+    /// a constraint naming it and a fact-to-subjectset whose factset names
+    /// it in a constraint, are checked too; one to another namespace, in the
+    /// document or not, is left to the namespace write. Any error refuses
+    /// the whole document, so a namespace returned beside one never leaves.
     #[expect(
         clippy::indexing_slicing,
         reason = "a problem's at is the position of one of the relations"
     )]
-    fn relations(
-        &mut self,
-        namespace: &NamespaceName,
-        theory: &Theory,
-    ) -> Option<(Named, Vec<Place>)> {
+    fn relations(&mut self, namespace: &NamespaceName, theory: &Theory) -> Option<Named> {
         let mut relations = Vec::new();
-        let mut places = Vec::new();
+        // Each relation's name as written, and its place.
+        let mut written_at = Vec::new();
         // Bounded as the document's passes are.
-        for _ in 0..self.lexemes.len() {
-            if self.peek().token == Token::End || self.at_header() {
+        for _ in 0..self.cursor.lexemes.len() {
+            if self.cursor.peek().token == Token::End || self.at_header() {
                 break;
             }
             if !self.at_relation() {
-                let failure = syntax(self.next(), RELATION);
+                let failure = syntax(self.cursor.next(), RELATION);
                 self.push(Some(namespace), None, failure);
                 self.recover();
                 continue;
@@ -722,19 +695,19 @@ impl<'a> Reader<'_, 'a> {
                 self.push(Some(namespace), Some(written), failure);
                 RelationName::new_unchecked(written)
             });
-            let (mut constraints, mut failed) = if self.peek().token == Token::Less {
-                self.next();
+            let (mut constraints, mut failed) = if self.cursor.peek().token == Token::Less {
+                self.cursor.next();
                 self.constraints(namespace, &name, theory)
             } else {
                 (Vec::new(), false)
             };
-            let rewrite = if self.peek().token == Token::Colon {
-                self.next();
+            let rewrite = if self.cursor.peek().token == Token::Colon {
+                self.cursor.next();
                 self.rewrite(namespace, &name)
             } else if self.at_boundary() {
                 Some(Rewrite::This)
             } else {
-                let failure = syntax(self.next(), AFTER_CONSTRAINTS);
+                let failure = syntax(self.cursor.next(), AFTER_CONSTRAINTS);
                 self.push(Some(namespace), Some(name.as_str()), failure);
                 self.recover();
                 None
@@ -745,27 +718,28 @@ impl<'a> Reader<'_, 'a> {
             // agreeing with its rewrite, so the namespace reports nothing
             // more about it.
             if failed {
-                if !reads_this(&rewrite) {
+                if !rewrite.reads_this() {
                     constraints.clear();
                 } else if constraints.is_empty() {
                     constraints.push(Constraint::Identity);
                 }
             }
-            places.push(lexeme.place);
+            written_at.push((written, lexeme.place));
             relations.push((name, rewrite, constraints));
         }
-        let names: Vec<_> = relations.iter().map(|(name, ..)| name.clone()).collect();
-        match Namespace::with_depth(relations, self.depth) {
-            Ok(relations) => Some((relations, places)),
-            Err(Problems(problems)) => {
-                for Problem { at, error } in problems {
-                    let kind = ErrorKind::Namespace(quoted(error));
-                    let failure = (Some(places[at]), kind);
-                    self.push(Some(namespace), Some(names[at].as_str()), failure);
-                }
-                None
+        let (checked, problems) = match Namespace::with_depth(relations, self.depth) {
+            Ok(relations) => {
+                let problems = relations.own_references(namespace);
+                (Some(relations), problems)
             }
+            Err(Problems(problems)) => (None, problems),
+        };
+        for Problem { at, error } in problems {
+            let (written, place) = written_at[at];
+            let failure = (Some(place), ErrorKind::Namespace(error));
+            self.push(Some(namespace), Some(written), failure);
         }
+        checked
     }
 
     /// The constraints of relation `name`, whose `<` was just read, up to
@@ -781,20 +755,20 @@ impl<'a> Reader<'_, 'a> {
         let mut constraints = Vec::new();
         // Each pass reads at least one lexeme or ends, so the lexemes bound
         // the passes.
-        for _ in 0..self.lexemes.len() {
+        for _ in 0..self.cursor.lexemes.len() {
             let failure = match self.constraint(namespace, theory) {
                 Ok(constraint) => {
                     constraints.push(constraint);
-                    match self.peek().token {
+                    match self.cursor.peek().token {
                         Token::Comma => {
-                            self.next();
+                            self.cursor.next();
                             continue;
                         }
                         Token::Greater => {
-                            self.next();
+                            self.cursor.next();
                             return (constraints, false);
                         }
-                        _ => syntax(self.peek(), AFTER_CONSTRAINT),
+                        _ => syntax(self.cursor.peek(), AFTER_CONSTRAINT),
                     }
                 }
                 Err(failure) => failure,
@@ -804,9 +778,11 @@ impl<'a> Reader<'_, 'a> {
         }
         // Past the list's `>`, unless a relation, a header or the end comes
         // first.
-        self.skip_until(|reader| reader.at_boundary() || reader.peek().token == Token::Greater);
-        if self.peek().token == Token::Greater {
-            self.next();
+        self.skip_until(|reader| {
+            reader.at_boundary() || reader.cursor.peek().token == Token::Greater
+        });
+        if self.cursor.peek().token == Token::Greater {
+            self.cursor.next();
         }
         (constraints, true)
     }
@@ -821,7 +797,7 @@ impl<'a> Reader<'_, 'a> {
         theory: &Theory,
     ) -> Result<NamedConstraint, Failure> {
         let Some((first, written)) = self.joined() else {
-            return Err(syntax(self.peek(), CONSTRAINT));
+            return Err(syntax(self.cursor.peek(), CONSTRAINT));
         };
         let constraint = theory
             .constraint(written)
@@ -846,9 +822,9 @@ impl<'a> Reader<'_, 'a> {
     ) -> Option<Rewrite<RelationName>> {
         // The rewrite runs to where the next relation or header starts, or
         // to the end.
-        let start = self.at;
+        let start = self.cursor.at;
         self.recover();
-        Parser::within(self.lexemes, start, self.at, self.depth)
+        Parser::within(self.cursor.lexemes, start, self.cursor.at, self.depth)
             .parse()
             .map_err(|failure| self.push(Some(namespace), Some(name.as_str()), failure))
             .ok()

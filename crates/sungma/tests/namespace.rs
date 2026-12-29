@@ -2,6 +2,7 @@
 
 use sungma::{
     id::{NamespaceId, RelationId},
+    name::quote,
     namespace::{Constraint, DEFAULT_REWRITE_DEPTH, Declared, Namespace, NamespaceError, Problem},
     nonempty,
     problems::Problems,
@@ -521,7 +522,7 @@ fn references_ask_the_caller_about_other_namespaces() -> TestResult {
         "group" => Some(*relation == "owner"),
         _ => None,
     };
-    let problems = namespace.references(&"file", known);
+    let problems = namespace.references(&"file", known, usize::MAX);
     let errors: Vec<_> = problems
         .iter()
         .map(|problem| (problem.at, &problem.error))
@@ -537,7 +538,7 @@ fn references_ask_the_caller_about_other_namespaces() -> TestResult {
         ),]
     );
     let none = |_: &&str, _: &&str| Some(false);
-    let problems = namespace.references(&"file", none);
+    let problems = namespace.references(&"file", none, usize::MAX);
     let errors: Vec<_> = problems
         .iter()
         .map(|problem| problem.error.to_string())
@@ -549,9 +550,101 @@ fn references_ask_the_caller_about_other_namespaces() -> TestResult {
             "relation 'viewer' follows 'member', which namespace 'folder' doesn't declare",
         ]
     );
+    let first = namespace.references(&"file", none, 1);
+    assert_eq!(first, problems.into_iter().take(1).collect::<Vec<_>>());
     let all = |_: &&str, _: &&str| Some(true);
-    assert!(namespace.references(&"file", all).is_empty());
+    assert!(namespace.references(&"file", all, usize::MAX).is_empty());
     Ok(())
+}
+
+#[test]
+fn own_references_are_those_left_when_no_other_namespace_is_known() -> TestResult {
+    let followed = |factset, computed| Rewrite::FactTo { factset, computed };
+    let namespace = Namespace::new(vec![
+        (
+            "parent",
+            This,
+            vec![
+                Constraint::Resource("folder"),
+                Constraint::Resource("file"),
+                Constraint::Subjectset("file", "gone"),
+                Constraint::Subjectset("group", "gone"),
+            ],
+        ),
+        ("other", This, vec![Constraint::Resource("file")]),
+        (
+            "viewer",
+            Rewrite::Union(nonempty![
+                followed("parent", "missing"),
+                followed("other", "missing"),
+                followed("parent", "lost"),
+                followed("parent", "missing"),
+                followed("parent", "viewer"),
+            ]),
+            vec![],
+        ),
+        ("editor", followed("parent", "missing"), vec![]),
+    ])?;
+    let problems = namespace.own_references(&"file");
+    assert_eq!(
+        problems,
+        namespace.references(&"file", |_, _| None, usize::MAX)
+    );
+    let found: Vec<_> = problems
+        .iter()
+        .map(|problem| problem.error.to_string())
+        .collect();
+    assert_eq!(
+        found,
+        [
+            "relation 'parent' has constraint 'file#gone', whose namespace doesn't declare its relation",
+            "relation 'viewer' follows 'missing', which namespace 'file' doesn't declare",
+            "relation 'viewer' follows 'lost', which namespace 'file' doesn't declare",
+            "relation 'editor' follows 'missing', which namespace 'file' doesn't declare",
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_problem_quotes_the_names_it_carries() -> TestResult {
+    let long = "n".repeat(1000);
+    let cut = quote(&long);
+    let name = long.as_str();
+    let Problems(problems) =
+        Namespace::<_, &str>::new(vec![(name, Computed("gone"), vec![]), (name, This, vec![])])
+            .err()
+            .ok_or("built")?;
+    let errors: Vec<_> = problems.into_iter().map(|problem| problem.error).collect();
+    assert_eq!(
+        errors,
+        [
+            NamespaceError::DanglingReference {
+                relation: cut.clone(),
+                target: "gone".to_owned(),
+            },
+            NamespaceError::DuplicateRelation(cut.clone()),
+            NamespaceError::Unconstrained(cut),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_rewrite_reads_this_and_lists_its_fact_tos_in_tree_order() {
+    let followed = |factset| Rewrite::FactTo {
+        factset,
+        computed: "c",
+    };
+    let rewrite = Rewrite::Union(nonempty![
+        Rewrite::Exclusion(Box::new(followed("a")), Box::new(followed("b"))),
+        Rewrite::Intersection(nonempty![followed("d"), This]),
+        followed("e"),
+    ]);
+    assert!(rewrite.reads_this());
+    assert!(!followed("a").reads_this());
+    let factsets: Vec<_> = rewrite.fact_tos().map(|(factset, _)| *factset).collect();
+    assert_eq!(factsets, ["a", "b", "d", "e"]);
 }
 
 #[test]

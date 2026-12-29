@@ -18,7 +18,7 @@ use bounded_clock::Clock;
 use sungma::{
     id::{NamespaceId, RelationId},
     name::{NamespaceName, RelationName},
-    namespace::Namespace,
+    namespace::{Namespace, NamespaceError},
     problems::Problems,
     revision::Revision,
     store::StoreError,
@@ -131,7 +131,7 @@ where
                 let (name, named) = self.named(namespace, next).await?;
                 let referenced = self.referenced(&others).await?;
                 references(&name, &named, next, &referenced)?;
-                let document = self.printer.print(&name, &named).map_err(StoreError)?;
+                let document = self.printer.print(&name, &named);
                 (Some(document), referenced)
             }
             None => (None, Vec::new()),
@@ -189,6 +189,9 @@ where
     }
 }
 
+/// How many undeclared references a refusal lists.
+const MAX_REFERENCE_PROBLEMS: usize = 50;
+
 /// Refuses a version that names a relation another namespace doesn't
 /// declare, through a constraint `namespace#relation` or the relation a
 /// fact-to-subjectset follows, as `docs/specs/theory-documents.md` says.
@@ -226,7 +229,10 @@ fn references(
         let epochs = latest.and_then(|(_, entry)| entry.as_ref()?.epochs());
         Some(epochs.is_some_and(|epochs| epochs.declares(*relation)))
     };
-    let problems = named.references(own, declares);
+    let mut problems = named.references(own, declares, MAX_REFERENCE_PROBLEMS + 1);
+    if let Some(last) = problems.get_mut(MAX_REFERENCE_PROBLEMS) {
+        last.error = NamespaceError::TooManyProblems(MAX_REFERENCE_PROBLEMS);
+    }
     if problems.is_empty() {
         Ok(())
     } else {

@@ -17,7 +17,7 @@ use sungma_check::{
     rows::RowReader,
 };
 use sungma_dynamodb::{Table, items::DynamoTable, local};
-use sungma_lang::tdl;
+use sungma_lang::tdl::{self, NamespaceDocument};
 use sungma_names::{read::NameRows, store::ReadingDictionary};
 use sungma_table::{
     memory::MemoryTable,
@@ -54,7 +54,7 @@ fn parse(
     document: &str,
 ) -> Result<(NamespaceName, Namespace<RelationName, NamespaceName>), String> {
     tdl::parse_one(document)
-        .map(|document| (document.namespace, document.relations))
+        .map(NamespaceDocument::into_parts)
         .map_err(|refusal| refusal.joined("; "))
 }
 

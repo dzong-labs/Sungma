@@ -17,7 +17,10 @@ use sungma::{
     store::StoreError,
 };
 use sungma_check::rows::RowReader;
-use sungma_lang::{fact, tdl};
+use sungma_lang::{
+    fact,
+    tdl::{self, NamespaceDocument},
+};
 use sungma_names::intern::LeasingInterner;
 use sungma_names::store::ReadingDictionary;
 use sungma_names::{read::NameRows, write::NameRowWriter};
@@ -39,17 +42,13 @@ const LEASE: NonZeroU32 = NonZeroU32::new(64).unwrap();
 /// How many namespace versions Check keeps parsed.
 const VERSIONS: usize = 1024;
 
-pub type Print =
-    fn(&NamespaceName, &Namespace<RelationName, NamespaceName>) -> Result<String, String>;
+pub type Print = fn(&NamespaceName, &Namespace<RelationName, NamespaceName>) -> String;
 pub type Parse =
     fn(&str) -> Result<(NamespaceName, Namespace<RelationName, NamespaceName>), String>;
 
 /// The printer's canonical document.
-fn print(
-    name: &NamespaceName,
-    relations: &Namespace<RelationName, NamespaceName>,
-) -> Result<String, String> {
-    Ok(tdl::print(&[(name, relations)]))
+fn print(name: &NamespaceName, relations: &Namespace<RelationName, NamespaceName>) -> String {
+    tdl::print(&[(name, relations)])
 }
 
 /// A stored version's document, which declares one namespace.
@@ -57,7 +56,7 @@ fn parse(
     document: &str,
 ) -> Result<(NamespaceName, Namespace<RelationName, NamespaceName>), String> {
     tdl::parse_one(document)
-        .map(|document| (document.namespace, document.relations))
+        .map(NamespaceDocument::into_parts)
         .map_err(|refusal| refusal.joined("; "))
 }
 
@@ -212,12 +211,11 @@ where
     pub async fn seed(&self, theories: &[&str], facts: &str) -> Result<(), SeedError> {
         let mut namespaces = Vec::new();
         for document in theories {
-            let documents = tdl::parse(document)?;
             namespaces.extend(
-                documents
+                tdl::parse(document)?
                     .namespaces
                     .into_iter()
-                    .map(|document| (document.namespace, document.relations)),
+                    .map(NamespaceDocument::into_parts),
             );
         }
         let facts = fact::parse(facts)?;

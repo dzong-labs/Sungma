@@ -17,7 +17,10 @@ use sungma::{
     namespace::Namespace,
 };
 use sungma_dynamodb::{Table, items::DynamoTable, local};
-use sungma_lang::{fact, tdl};
+use sungma_lang::{
+    fact,
+    tdl::{self, NamespaceDocument},
+};
 use sungma_names::{intern::LeasingInterner, read::NameRows, write::NameRowWriter};
 use sungma_table::{
     memory::{MemorySequence, MemoryTable},
@@ -81,11 +84,8 @@ async fn main() -> Result<(), Failed> {
 }
 
 /// The printer's canonical document.
-fn print(
-    name: &NamespaceName,
-    relations: &Namespace<RelationName, NamespaceName>,
-) -> Result<String, String> {
-    Ok(tdl::print(&[(name, relations)]))
+fn print(name: &NamespaceName, relations: &Namespace<RelationName, NamespaceName>) -> String {
+    tdl::print(&[(name, relations)])
 }
 
 async fn serve<E, S>(
@@ -107,12 +107,11 @@ where
     if let Some((facts, documents)) = &seed {
         let mut namespaces = Vec::new();
         for document in documents {
-            let documents = tdl::parse(document)?;
             namespaces.extend(
-                documents
+                tdl::parse(document)?
                     .namespaces
                     .into_iter()
-                    .map(|document| (document.namespace, document.relations)),
+                    .map(NamespaceDocument::into_parts),
             );
         }
         let facts = fact::parse(facts)?;

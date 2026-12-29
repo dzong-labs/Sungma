@@ -27,7 +27,7 @@ use sungma_check::{
     store::FactReader,
     store::NamespaceReader,
 };
-use sungma_lang::tdl;
+use sungma_lang::tdl::{self, NamespaceDocument};
 use sungma_names::store::Pool;
 use sungma_names::{read::NameRows, store::NameWriter, write::NameRowWriter};
 use sungma_table::{
@@ -57,24 +57,20 @@ pub trait Stores: Send + Sync + 'static {
     fn names(&self) -> &Self::Names;
 }
 
-pub type Print =
-    fn(&NamespaceName, &Namespace<RelationName, NamespaceName>) -> Result<String, String>;
+pub type Print = fn(&NamespaceName, &Namespace<RelationName, NamespaceName>) -> String;
 pub type Parse =
     fn(&str) -> Result<(NamespaceName, Namespace<RelationName, NamespaceName>), String>;
 
 /// The canonical document, printed with `sungma-lang`.
-pub fn print(
-    name: &NamespaceName,
-    relations: &Namespace<RelationName, NamespaceName>,
-) -> Result<String, String> {
-    Ok(tdl::print(&[(name, relations)]))
+pub fn print(name: &NamespaceName, relations: &Namespace<RelationName, NamespaceName>) -> String {
+    tdl::print(&[(name, relations)])
 }
 
 pub fn parse(
     document: &str,
 ) -> Result<(NamespaceName, Namespace<RelationName, NamespaceName>), String> {
     tdl::parse_one(document)
-        .map(|document| (document.namespace, document.relations))
+        .map(NamespaceDocument::into_parts)
         .map_err(|refusal| refusal.joined("; "))
 }
 

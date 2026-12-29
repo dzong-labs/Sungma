@@ -181,17 +181,53 @@ type Node = Rewrite<RelationName>;
 /// run of `|` or `&`, or one `!`, adds one.
 type Leveled = (Node, usize);
 
+/// A place in a document's lexemes, read up to `end`: the lexeme there reads
+/// as the end, whatever it is.
+pub(crate) struct Cursor<'l, 'a> {
+    pub(crate) lexemes: &'l [Lexeme<'a>],
+    pub(crate) at: usize,
+    end: usize,
+}
+
+impl<'l, 'a> Cursor<'l, 'a> {
+    /// A cursor at lexeme `at`, `end` being no further than the lexemes'
+    /// last, [`Token::End`].
+    pub(crate) fn new(lexemes: &'l [Lexeme<'a>], at: usize, end: usize) -> Self {
+        Self { lexemes, at, end }
+    }
+
+    #[expect(
+        clippy::indexing_slicing,
+        reason = "at never passes end, and end is below the lexemes' length"
+    )]
+    pub(crate) fn peek(&self) -> Lexeme<'a> {
+        let lexeme = self.lexemes[self.at];
+        if self.at == self.end {
+            Lexeme {
+                token: Token::End,
+                ..lexeme
+            }
+        } else {
+            lexeme
+        }
+    }
+
+    pub(crate) fn next(&mut self) -> Lexeme<'a> {
+        let lexeme = self.peek();
+        if lexeme.token != Token::End {
+            self.at += 1;
+        }
+        lexeme
+    }
+}
+
 /// Recursive descent over the rewrite grammar, one function per level.
 ///
 /// The parser holds the tree it builds to the depth limit as it builds it,
 /// and its parentheses too, so no rewrite, however long, builds a tree
 /// deeper than the limit or recurses deeper than it.
 pub(crate) struct Parser<'l, 'a> {
-    lexemes: &'l [Lexeme<'a>],
-    at: usize,
-    /// Where the rewrite ends: the parser reads the lexeme here as the end,
-    /// whatever it is.
-    end: usize,
+    cursor: Cursor<'l, 'a>,
     groups: usize,
     depth: usize,
 }
@@ -207,9 +243,7 @@ impl<'l, 'a> Parser<'l, 'a> {
         depth: usize,
     ) -> Self {
         Self {
-            lexemes,
-            at: start,
-            end,
+            cursor: Cursor::new(lexemes, start, end),
             groups: 0,
             depth,
         }
@@ -218,35 +252,11 @@ impl<'l, 'a> Parser<'l, 'a> {
     /// A whole rewrite, then the end.
     pub(crate) fn parse(mut self) -> Result<Rewrite<RelationName>, Failure> {
         let (rewrite, _) = self.union()?;
-        let next = self.peek();
+        let next = self.cursor.peek();
         if next.token != Token::End {
             return Err(syntax(next, "an operator or the end"));
         }
         Ok(rewrite)
-    }
-
-    #[expect(
-        clippy::indexing_slicing,
-        reason = "at never passes end, and end is below the lexemes' length"
-    )]
-    fn peek(&self) -> Lexeme<'a> {
-        let lexeme = self.lexemes[self.at];
-        if self.at == self.end {
-            Lexeme {
-                token: Token::End,
-                ..lexeme
-            }
-        } else {
-            lexeme
-        }
-    }
-
-    fn next(&mut self) -> Lexeme<'a> {
-        let lexeme = self.peek();
-        if lexeme.token != Token::End {
-            self.at += 1;
-        }
-        lexeme
     }
 
     /// `level`, refused at `place` when it's past the depth limit.
@@ -274,13 +284,13 @@ impl<'l, 'a> Parser<'l, 'a> {
         node: fn(NonEmpty<Rewrite<RelationName>>) -> Rewrite<RelationName>,
     ) -> Result<Leveled, Failure> {
         let (first, mut deepest) = operand(self)?;
-        let place = self.peek().place;
-        if self.peek().token != operator {
+        let place = self.cursor.peek().place;
+        if self.cursor.peek().token != operator {
             return Ok((first, deepest));
         }
         let mut rest = Vec::new();
-        while self.peek().token == operator {
-            self.next();
+        while self.cursor.peek().token == operator {
+            self.cursor.next();
             let (next, level) = operand(self)?;
             deepest = deepest.max(level);
             rest.push(next);
@@ -291,8 +301,8 @@ impl<'l, 'a> Parser<'l, 'a> {
 
     fn exclusion(&mut self) -> Result<Leveled, Failure> {
         let (mut base, mut level) = self.term()?;
-        while self.peek().token == Token::Exclusion {
-            let operator = self.next();
+        while self.cursor.peek().token == Token::Exclusion {
+            let operator = self.cursor.next();
             let (excluded, beside) = self.term()?;
             level = self.level(level.max(beside) + 1, operator.place)?;
             base = Rewrite::Exclusion(Box::new(base), Box::new(excluded));
@@ -301,7 +311,7 @@ impl<'l, 'a> Parser<'l, 'a> {
     }
 
     fn term(&mut self) -> Result<Leveled, Failure> {
-        let lexeme = self.next();
+        let lexeme = self.cursor.next();
         let leaf = match lexeme.token {
             Token::This => Rewrite::This,
             Token::Name => Rewrite::Computed(relation(lexeme)?),
@@ -327,7 +337,7 @@ impl<'l, 'a> Parser<'l, 'a> {
     /// Whether the `(` just read opens `(factset, computed)`.
     fn peek_is_fact_to(&self) -> bool {
         matches!(
-            self.lexemes.get(self.at..self.end),
+            self.cursor.lexemes.get(self.cursor.at..self.cursor.end),
             Some([
                 Lexeme {
                     token: Token::This | Token::Name,
@@ -344,7 +354,7 @@ impl<'l, 'a> Parser<'l, 'a> {
 
     fn fact_to(&mut self) -> Result<Node, Failure> {
         let factset = self.relation()?;
-        self.next();
+        self.cursor.next();
         let computed = self.relation()?;
         self.close()?;
         Ok(Rewrite::FactTo { factset, computed })
@@ -352,7 +362,7 @@ impl<'l, 'a> Parser<'l, 'a> {
 
     fn relation(&mut self) -> Result<RelationName, Failure> {
         const EXPECTED: &str = "a relation name";
-        let lexeme = self.next();
+        let lexeme = self.cursor.next();
         match lexeme.token {
             Token::Name => relation(lexeme),
             _ => Err(syntax(lexeme, EXPECTED)),
@@ -361,7 +371,7 @@ impl<'l, 'a> Parser<'l, 'a> {
 
     fn close(&mut self) -> Result<(), Failure> {
         const EXPECTED: &str = "')'";
-        let lexeme = self.next();
+        let lexeme = self.cursor.next();
         match lexeme.token {
             Token::Close => Ok(()),
             _ => Err(syntax(lexeme, EXPECTED)),
@@ -380,62 +390,4 @@ pub(crate) fn relation(lexeme: Lexeme<'_>) -> Result<RelationName, Failure> {
         .text
         .parse()
         .map_err(|error| (Some(lexeme.place), ErrorKind::Name(error)))
-}
-
-/// Whether a rewrite reads `this`.
-pub(crate) fn reads_this<R>(rewrite: &Rewrite<R>) -> bool {
-    match rewrite {
-        Rewrite::This => true,
-        Rewrite::Computed(_) | Rewrite::FactTo { .. } => false,
-        Rewrite::Union(operands) | Rewrite::Intersection(operands) => {
-            operands.iter().any(reads_this)
-        }
-        Rewrite::Exclusion(base, excluded) => reads_this(base) || reads_this(excluded),
-    }
-}
-
-/// A namespace problem with the names it carries quoted.
-pub(crate) fn quoted(problem: NamespaceError) -> NamespaceError {
-    match problem {
-        NamespaceError::DuplicateRelation(relation) => {
-            NamespaceError::DuplicateRelation(quote(&relation))
-        }
-        NamespaceError::DanglingReference { relation, target } => {
-            NamespaceError::DanglingReference {
-                relation: quote(&relation),
-                target: quote(&target),
-            }
-        }
-        NamespaceError::RewriteCycle { path } => NamespaceError::RewriteCycle {
-            path: path.iter().map(|relation| quote(relation)).collect(),
-        },
-        NamespaceError::Unconstrained(relation) => NamespaceError::Unconstrained(quote(&relation)),
-        NamespaceError::ConstrainedComputed(relation) => {
-            NamespaceError::ConstrainedComputed(quote(&relation))
-        }
-        NamespaceError::DuplicateConstraint {
-            relation,
-            constraint,
-        } => NamespaceError::DuplicateConstraint {
-            relation: quote(&relation),
-            constraint: quote(&constraint),
-        },
-        NamespaceError::UndeclaredConstraint {
-            relation,
-            constraint,
-        } => NamespaceError::UndeclaredConstraint {
-            relation: quote(&relation),
-            constraint: quote(&constraint),
-        },
-        NamespaceError::UndeclaredFollowed {
-            relation,
-            namespace,
-            followed,
-        } => NamespaceError::UndeclaredFollowed {
-            relation: quote(&relation),
-            namespace: quote(&namespace),
-            followed: quote(&followed),
-        },
-        NamespaceError::TooDeep(depth) => NamespaceError::TooDeep(depth),
-    }
 }

@@ -319,6 +319,23 @@ async fn a_version_whose_references_fail_is_refused() -> TestResult {
         let error = message(&reply)?;
         assert!(error.contains("'group#member'"), "{store}: {error}");
 
+        for (count, more) in [(50, false), (51, true), (2000, true)] {
+            let followed: Vec<_> = (0..count).map(|i| format!("(p, r{i})")).collect();
+            let text = format!(
+                "namespace: file\n  p<group>\n  v: {}\n",
+                followed.join(" | ")
+            );
+            let (status, reply) = write_namespace(&app, &text, None).await?;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{store}: {reply}");
+            let error = message(&reply)?;
+            assert_eq!(error.matches("follows").count(), 50, "{store}: {error}");
+            assert_eq!(
+                error.contains("more than 50 problems"),
+                more,
+                "{store}: {error}"
+            );
+        }
+
         let relation = |name: &str, namespaces: std::ops::Range<usize>| {
             let constraints: Vec<_> = namespaces.map(|i| format!("n{i}#member")).collect();
             format!("  {name}<{}>\n", constraints.join(", "))
