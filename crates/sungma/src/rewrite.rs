@@ -8,8 +8,8 @@ use crate::{id::RelationId, non_empty::NonEmpty};
 ///
 /// Generic over how relations are named: the core uses interned
 /// [`RelationId`]s, and tests write `Rewrite<&str>` and intern it with
-/// [`Rewrite::map`]. A namespace document writes one as an expression, as
-/// `sungma_lang::namespace` describes.
+/// [`Rewrite::map`]. A theory document writes one as an expression, as
+/// `sungma_lang::tdl` describes.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Rewrite<R = RelationId> {
     /// The subjects of the facts stored under the subjectset in hand.
@@ -52,6 +52,40 @@ impl<R> Rewrite<R> {
             Rewrite::Exclusion(base, excluded) => {
                 Rewrite::Exclusion(Box::new(base.try_map(f)?), Box::new(excluded.try_map(f)?))
             }
+        })
+    }
+
+    /// Whether the tree reads `this`.
+    pub fn reads_this(&self) -> bool {
+        self.leaves().any(|leaf| matches!(leaf, Rewrite::This))
+    }
+
+    /// Each `(factset, computed)` pair of the fact-to-subjectsets, in tree
+    /// order.
+    pub fn fact_tos(&self) -> impl Iterator<Item = (&R, &R)> {
+        self.leaves().filter_map(|leaf| match leaf {
+            Rewrite::FactTo { factset, computed } => Some((factset, computed)),
+            _ => None,
+        })
+    }
+
+    /// The nodes that aren't operators, in tree order, walked with a stack
+    /// of its own so a tree of any depth can't overflow the stack.
+    pub(crate) fn leaves(&self) -> impl Iterator<Item = &Self> {
+        let mut stack = vec![self];
+        std::iter::from_fn(move || {
+            while let Some(rewrite) = stack.pop() {
+                match rewrite {
+                    Rewrite::Union(operands) | Rewrite::Intersection(operands) => {
+                        stack.extend(operands.iter().rev());
+                    }
+                    Rewrite::Exclusion(base, excluded) => {
+                        stack.extend([&**excluded, &**base]);
+                    }
+                    leaf => return Some(leaf),
+                }
+            }
+            None
         })
     }
 

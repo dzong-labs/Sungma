@@ -4,10 +4,7 @@
 // Each test file compiles this module separately and uses only part of it.
 #![allow(dead_code)]
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicU64, Ordering},
-};
+use std::sync::Arc;
 
 use axum::{
     Router,
@@ -17,7 +14,7 @@ use axum::{
 use bounded_clock::DevClock;
 use http_body_util::BodyExt;
 use serde_json::Value;
-use sungma_dynamodb::{Table, items::DynamoTable, local};
+use sungma_dynamodb::{items::DynamoTable, testkit};
 use sungma_table::{
     memory::{MemorySequence, MemoryTable},
     read::ItemReader,
@@ -67,18 +64,10 @@ pub fn dynamodb_url() -> Option<String> {
         .filter(|url| !url.is_empty())
 }
 
+/// The routes on a table of their own, deleted once the routes are
+/// dropped.
 async fn dynamodb(url: &str) -> TestResult<Router> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let name = format!(
-        "{}-{}-{}",
-        env!("CARGO_PKG_NAME"),
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    );
-    let table = Table::new(local(url), name);
-    table.create().await.map_err(|error| {
-        format!("DynamoDB Local at {url} refused a table; run scripts/dynamodb.sh: {error}")
-    })?;
+    let table = testkit::table(url, env!("CARGO_PKG_NAME")).await?;
     let table = DynamoTable::new(table);
     Ok(app(table.clone(), table))
 }
@@ -94,11 +83,26 @@ pub async fn post_raw(
     body: &str,
     content_type: Option<&str>,
 ) -> TestResult<(StatusCode, Value)> {
+    let headers: Vec<_> = content_type
+        .map(|content_type| ("content-type", content_type))
+        .into_iter()
+        .collect();
+    send(app, path, body, &headers).await
+}
+
+/// Posts `body` to `path` with the headers, and gives the status and the
+/// JSON reply.
+pub async fn send(
+    app: &Router,
+    path: &str,
+    body: impl AsRef<[u8]>,
+    headers: &[(&str, &str)],
+) -> TestResult<(StatusCode, Value)> {
     let mut request = Request::post(path);
-    if let Some(content_type) = content_type {
-        request = request.header("content-type", content_type);
+    for (name, value) in headers {
+        request = request.header(*name, *value);
     }
-    let request = request.body(Body::from(body.to_owned()))?;
+    let request = request.body(Body::from(body.as_ref().to_vec()))?;
     let response = app.clone().oneshot(request).await?;
     let status = response.status();
     let bytes = response.into_body().collect().await?.to_bytes();
@@ -117,4 +121,34 @@ pub fn message(reply: &Value) -> TestResult<&str> {
     field(reply, "error")?
         .as_str()
         .ok_or_else(|| format!("no error message in {reply}").into())
+}
+
+/// The `If-Match` value naming a zookie's revision.
+pub fn if_match(zookie: &Value) -> TestResult<String> {
+    Ok(format!("\"{}\"", field(zookie, "revision")?))
+}
+
+/// Writes a namespace from its TDL text: a create without `based_on`, a
+/// new version based on that zookie with one.
+pub async fn write_namespace(
+    app: &Router,
+    document: &str,
+    based_on: Option<&Value>,
+) -> TestResult<(StatusCode, Value)> {
+    let tag = based_on.map(if_match).transpose()?;
+    let mut headers = vec![("content-type", "application/vnd.sungma.tdl")];
+    if let Some(tag) = &tag {
+        headers.push(("if-match", tag));
+    }
+    send(app, "/namespaces/write", document, &headers).await
+}
+
+/// Retires `namespace`, based on that zookie.
+pub async fn retire_namespace(
+    app: &Router,
+    namespace: &str,
+    based_on: &Value,
+) -> TestResult<(StatusCode, Value)> {
+    let path = format!("/namespaces/retire?namespace={namespace}");
+    send(app, &path, "", &[("if-match", &if_match(based_on)?)]).await
 }

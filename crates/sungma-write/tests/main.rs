@@ -8,8 +8,7 @@ use std::{
     process::{Command, Output},
 };
 
-use serde_json::Value;
-use sungma_dynamodb::{Table, items::DynamoTable, local};
+use sungma_dynamodb::{Table, items::DynamoTable, local, testkit};
 use sungma_read::namespaces::NamespaceReadService;
 
 use common::{TestResult, dynamodb_url};
@@ -23,15 +22,15 @@ const UNBOUND: &str = "invalid socket address";
 const NAMESPACES: [&str; 3] = [
     concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../sungma/tests/fixtures/namespaces/group.json"
+        "/../sungma/tests/fixtures/namespaces/group.theory"
     ),
     concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../sungma/tests/fixtures/namespaces/folder.json"
+        "/../sungma/tests/fixtures/namespaces/folder.theory"
     ),
     concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../sungma/tests/fixtures/namespaces/file.json"
+        "/../sungma/tests/fixtures/namespaces/file.theory"
     ),
 ];
 
@@ -87,7 +86,7 @@ fn the_server_seeds_its_files_before_it_binds() -> TestResult {
 #[test]
 fn a_seed_that_is_refused_stops_the_server() -> TestResult {
     let facts = format!("{FIXTURES}/docs.facts.json");
-    let missing = format!("{FIXTURES}/namespaces/missing.json");
+    let missing = format!("{FIXTURES}/namespaces/missing.theory");
     let output = run(&[&facts, &missing], &[])?;
     assert!(!output.status.success());
     assert!(!stderr(&output).contains(UNBOUND));
@@ -97,8 +96,8 @@ fn a_seed_that_is_refused_stops_the_server() -> TestResult {
 #[test]
 fn a_seed_that_breaks_the_grammar_stops_the_server() -> TestResult {
     let facts = format!("{FIXTURES}/docs.facts.json");
-    let refused = format!("{}/refused.json", env!("CARGO_TARGET_TMPDIR"));
-    fs::write(&refused, r#"{ "file": { "viewer": "editor" } }"#)?;
+    let refused = format!("{}/refused.theory", env!("CARGO_TARGET_TMPDIR"));
+    fs::write(&refused, "namespace: file\n  viewer: editor\n")?;
     // A namespace document, then a fact document, that's refused.
     for args in [[facts.as_str(), &refused], [&refused, NAMESPACES[0]]] {
         let output = run(&args, &[])?;
@@ -117,7 +116,8 @@ async fn the_server_runs_on_dynamodb_when_given_a_url() -> TestResult {
     let Some(url) = dynamodb_url() else {
         return Ok(());
     };
-    let name = format!("sungma-write-{}", std::process::id());
+    let name = testkit::name("sungma-write");
+    let _deleted = testkit::Scratch::new(&url, &name);
     let env = [
         ("SUNGMA_DYNAMODB_URL", url.as_str()),
         ("SUNGMA_DYNAMODB_TABLE", name.as_str()),
@@ -131,9 +131,9 @@ async fn the_server_runs_on_dynamodb_when_given_a_url() -> TestResult {
     let read = NamespaceReadService::new(&names, &table)
         .read(&"file".parse()?, None)
         .await?;
-    let stored: Value = serde_json::from_str(&read.version.ok_or("no version of file")?.document)?;
-    let file: Value = serde_json::from_str(&fs::read_to_string(NAMESPACES[2])?)?;
-    assert_eq!(stored, file);
+    // The fixture is in the printer's form.
+    let stored = read.version.ok_or("no version of file")?.document;
+    assert_eq!(stored, fs::read_to_string(NAMESPACES[2])?);
 
     let again = run(&seed(&facts), &env)?;
     let stderr = stderr(&again);

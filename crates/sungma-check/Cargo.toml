@@ -35,6 +35,7 @@ http-body-util.workspace = true
 proptest.workspace = true
 serde_json.workspace = true
 sungma-check = { path = ".", features = ["server"] }
+sungma-dynamodb = { workspace = true, features = ["testkit"] }
 sungma-lang.workspace = true
 sungma-names.workspace = true
 sungma-node = { workspace = true, features = ["testkit"] }

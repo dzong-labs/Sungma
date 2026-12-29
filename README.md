@@ -19,7 +19,7 @@ A revision doesn't close the gap between a check and the action that follows it.
 
 ## Status
 
-A proof of concept. The evaluator, decisions with grounds and replay, namespace documents, versioned namespaces, the revision clock and a DynamoDB table work. The HTTP API checks access and reads and writes facts and namespaces. [docs/roadmap.md](docs/roadmap.md) lists what comes next.
+A proof of concept. The evaluator, decisions with grounds and replay, theory documents, versioned namespaces, the revision clock and a DynamoDB table work. The HTTP API checks access and reads and writes facts and namespaces. [docs/roadmap.md](docs/roadmap.md) lists what comes next.
 
 ## Docs
 
@@ -27,7 +27,7 @@ A proof of concept. The evaluator, decisions with grounds and replay, namespace 
 - [Roadmap](docs/roadmap.md): what comes next, and what Sungma won't do.
 - [Sample](docs/sample.md): files, folders and groups, with a trace of one check.
 - [Glossary](docs/glossary): the domain terms.
-- [Specs](docs/specs): namespace documents, fact documents, namespace writes, write order, one timeline and the table.
+- [Specs](docs/specs): theory documents, fact documents, namespace writes, write order, one timeline and the table.
 - [Notes](docs/notes): open work and the current thinking on it.
 - [C4 diagrams](docs/c4): the services and their containers, in Excalidraw.
 
@@ -43,7 +43,7 @@ F=crates/sungma/tests/fixtures
 # The Write service creates the table and seeds it.
 # Each namespace after those it names.
 cargo run -p sungma-write --features server -- $F/docs.facts.json \
-  $F/namespaces/group.json $F/namespaces/folder.json $F/namespaces/file.json &
+  $F/namespaces/group.theory $F/namespaces/folder.theory $F/namespaces/file.theory &
 # Once it listens:
 cargo run -p sungma-check --features server &
 
@@ -86,7 +86,7 @@ Before 1.0, a minor release can change the documents or the API; only the latest
 git config core.hooksPath .githooks
 ```
 
-`fuzz/` holds `cargo-fuzz` targets for the namespace, schema and fact document parsers. Each pull request fuzzes every target for 30 seconds, and the weekly workflow fuzzes each for ten minutes, runs the property tests with 100,000 cases, checks that the release build is reproducible, and measures branch coverage. `scripts/reproducible.sh` builds the release binaries twice, from two copies of the tree, and compares them bit for bit. Locally, with a nightly toolchain and `cargo-fuzz`:
+`fuzz/` holds `cargo-fuzz` targets for the TDL and fact document parsers. Each pull request fuzzes every target for 30 seconds, and the weekly workflow fuzzes each for ten minutes, runs the property tests with 100,000 cases, checks that the release build is reproducible, and measures branch coverage. `scripts/reproducible.sh` builds the release binaries twice, from two copies of the tree, and compares them bit for bit. Locally, with a nightly toolchain and `cargo-fuzz`:
 
 ```sh
 NIGHTLY=nightly-2026-10-01 scripts/fuzz.sh 60

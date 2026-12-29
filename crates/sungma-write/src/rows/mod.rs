@@ -33,18 +33,18 @@ pub trait Printer {
         &self,
         namespace: &NamespaceName,
         relations: &Namespace<RelationName, NamespaceName>,
-    ) -> Result<String, String>;
+    ) -> String;
 }
 
 impl<F> Printer for F
 where
-    F: Fn(&NamespaceName, &Namespace<RelationName, NamespaceName>) -> Result<String, String>,
+    F: Fn(&NamespaceName, &Namespace<RelationName, NamespaceName>) -> String,
 {
     fn print(
         &self,
         namespace: &NamespaceName,
         relations: &Namespace<RelationName, NamespaceName>,
-    ) -> Result<String, String> {
+    ) -> String {
         self(namespace, relations)
     }
 }

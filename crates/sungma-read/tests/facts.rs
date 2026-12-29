@@ -5,22 +5,18 @@ mod common;
 use axum::{Router, http::StatusCode};
 use serde_json::{Value, json};
 
-use common::{TestResult, field, post, post_raw, stores, with};
+use common::{TestResult, field, post, post_raw, retire_namespace, stores, with, write_namespace};
 
 /// `file` with an owner, a parent folder and viewers; `folder` with
 /// viewers; `group` with members. Gives the zookie of the last version.
 async fn declare(app: &Router) -> TestResult<Value> {
     let mut zookie = Value::Null;
     for document in [
-        json!({ "group": { "member": { "constraints": ["identity"] } } }),
-        json!({ "folder": { "viewer": { "constraints": ["identity"] } } }),
-        json!({ "file": {
-            "owner": { "constraints": ["identity"] },
-            "parent": { "constraints": ["folder"] },
-            "viewer": { "rewrite": "this | owner", "constraints": ["group#member", "identity"] }
-        } }),
+        "namespace: group\n  member<@identity>\n",
+        "namespace: folder\n  viewer<@identity>\n",
+        "namespace: file\n  owner<@identity>\n  parent<folder>\n  viewer<@identity, group#member>: this | owner\n",
     ] {
-        let (status, reply) = post(app, "/namespaces/write", json!({ "create": document })).await?;
+        let (status, reply) = write_namespace(app, document, None).await?;
         assert_eq!(status, StatusCode::OK, "{reply}");
         zookie = field(&reply, "zookie")?.clone();
     }
@@ -114,10 +110,10 @@ async fn a_read_naming_what_no_namespace_declares_finds_nothing() -> TestResult 
 #[tokio::test]
 async fn a_read_counts_only_facts_their_namespace_declares() -> TestResult {
     for (store, app) in stores().await? {
-        let (_, created) = post(
+        let (_, created) = write_namespace(
             &app,
-            "/namespaces/write",
-            json!({ "create": { "file": { "owner": { "constraints": ["identity"] }, "banned": { "constraints": ["identity"] } } } }),
+            "namespace: file\n  owner<@identity>\n  banned<@identity>\n",
+            None,
         )
         .await?;
         let banned = |identity: &str| {
@@ -126,20 +122,19 @@ async fn a_read_counts_only_facts_their_namespace_declares() -> TestResult {
         };
         let set = json!({ "namespace": "file", "resource": "readme", "relation": "banned" });
         write(&app, json!({ "add": [banned("bob")] })).await?;
-        let (_, dropped) = post(
+        let (_, dropped) = write_namespace(
             &app,
-            "/namespaces/write",
-            json!({ "new_version": { "file": { "owner": { "constraints": ["identity"] } } }, "based_on": field(&created, "zookie")?.clone() }),
+            "namespace: file\n  owner<@identity>\n",
+            Some(field(&created, "zookie")?),
         )
         .await?;
         let (_, reply) = read(&app, set.clone()).await?;
         assert_eq!(*field(&reply, "facts")?, json!([]), "{store}: dropped");
 
-        post(
+        write_namespace(
             &app,
-            "/namespaces/write",
-            json!({ "new_version": { "file": { "owner": { "constraints": ["identity"] }, "banned": { "constraints": ["identity"] } } },
-                    "based_on": field(&dropped, "zookie")?.clone() }),
+            "namespace: file\n  owner<@identity>\n  banned<@identity>\n",
+            Some(field(&dropped, "zookie")?),
         )
         .await?;
         let point = with(set.clone(), "subject", json!({ "identity": "bob" }))?;
@@ -163,12 +158,7 @@ async fn a_read_after_a_namespace_is_retired_finds_nothing() -> TestResult {
         let declared = declare(&app).await?;
         write(&app, json!({ "add": [owner("alice")] })).await?;
         let (_, reply) = post(&app, "/namespaces/read", json!({ "namespace": "file" })).await?;
-        let (status, _) = post(
-            &app,
-            "/namespaces/write",
-            json!({ "retire": "file", "based_on": field(&reply, "version")?.clone() }),
-        )
-        .await?;
+        let (status, _) = retire_namespace(&app, "file", field(&reply, "version")?).await?;
         assert_eq!(status, StatusCode::OK, "{store}");
         let (_, reply) = read(&app, owners()).await?;
         assert_eq!(*field(&reply, "facts")?, json!([]), "{store}");
@@ -229,8 +219,6 @@ async fn a_body_that_is_not_well_formed_is_refused() -> TestResult {
 async fn a_read_leaves_out_facts_pointing_at_a_retired_relation() -> TestResult {
     for (store, app) in stores().await? {
         declare(&app).await?;
-        let group = |relations: Value| json!({ "group": relations });
-        let taking = json!({ "constraints": ["identity"] });
         let viewer = |subject: Value| {
             json!({ "namespace": "file", "resource": "readme", "relation": "viewer",
                     "subject": subject })
@@ -251,16 +239,11 @@ async fn a_read_leaves_out_facts_pointing_at_a_retired_relation() -> TestResult 
             .await?
             .1;
         based_on = field(&based_on, "version")?.clone();
-        for relations in [
-            json!({ "owner": taking }),
-            json!({ "owner": taking, "member": taking }),
+        for document in [
+            "namespace: group\n  owner<@identity>\n",
+            "namespace: group\n  owner<@identity>\n  member<@identity>\n",
         ] {
-            let (status, reply) = post(
-                &app,
-                "/namespaces/write",
-                json!({ "new_version": group(relations), "based_on": based_on }),
-            )
-            .await?;
+            let (status, reply) = write_namespace(&app, document, Some(&based_on)).await?;
             assert_eq!(status, StatusCode::OK, "{store}: {reply}");
             based_on = field(&reply, "zookie")?.clone();
             let (_, reply) = read(&app, set.clone()).await?;

@@ -309,13 +309,11 @@ async fn a_fact_its_relation_does_not_admit_is_named_as_the_caller_named_it() ->
 async fn constraints_are_interned_and_checked_against_other_namespaces() -> TestResult {
     let world = World::new();
     let service = NamespaceWriteService::new(world.node().interner(), world.node().writer());
-    let doc = |text: &str| -> TestResult<_> { Ok(sungma_lang::namespace::parse(text)?.relations) };
+    let doc = |text: &str| -> TestResult<_> { Ok(sungma_lang::tdl::parse_one(text)?.relations) };
     let refused = service
         .write(
             &"file".parse()?,
-            NamespaceWrite::Create(doc(
-                r#"{ "file": { "owner": { "constraints": ["group#member", "folder"] } } }"#,
-            )?),
+            NamespaceWrite::Create(doc("namespace: file\n  owner<group#member, folder>\n")?),
         )
         .await;
     let Err(NamespaceWriteServiceError::Write(NamespaceWriteError::References(Problems(problems)))) =
@@ -337,16 +335,14 @@ async fn constraints_are_interned_and_checked_against_other_namespaces() -> Test
         .write(
             &"group".parse()?,
             NamespaceWrite::Create(doc(
-                r#"{ "group": { "member": { "constraints": ["group#member", "identity"] } } }"#,
+                "namespace: group\n  member<@identity, group#member>\n",
             )?),
         )
         .await?;
     service
         .write(
             &"file".parse()?,
-            NamespaceWrite::Create(doc(
-                r#"{ "file": { "owner": { "constraints": ["group#member", "folder"] } } }"#,
-            )?),
+            NamespaceWrite::Create(doc("namespace: file\n  owner<group#member, folder>\n")?),
         )
         .await?;
     let folder = resolve::namespace(world.names(), &"folder".parse()?).await;

@@ -2,15 +2,13 @@
 
 use sungma::{
     id::{NamespaceId, RelationId},
-    namespace::{
-        Constraint, Declared, MAX_CONSTRAINTS, MAX_CYCLE_NAMES, MAX_REWRITE_DEPTH, Namespace,
-        NamespaceError, Problem,
-    },
+    name::quote,
+    namespace::{Constraint, DEFAULT_REWRITE_DEPTH, Declared, Namespace, NamespaceError, Problem},
     nonempty,
     problems::Problems,
     rewrite::Rewrite::{self, Computed, Exclusion, This, Union},
 };
-use sungma_lang::namespace::{ErrorKind, Refusal, parse};
+use sungma_lang::tdl::{ErrorKind, Refusal, parse};
 use sungma_names::resolve;
 use sungma_names::store::Pool;
 use sungma_node::testkit::World;
@@ -18,13 +16,13 @@ use sungma_node::testkit::World;
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 /// Parses and checks the document.
-fn load(json: &str) -> Result<(), Refusal> {
-    parse(json).map(|_| ())
+fn load(text: &str) -> Result<(), Refusal> {
+    parse(text).map(|_| ())
 }
 
 /// The one namespace error a document is refused with.
-fn refused(json: &str) -> TestResult<NamespaceError> {
-    match parse(json).map_err(|Problems(errors)| <[_; 1]>::try_from(errors)) {
+fn refused(text: &str) -> TestResult<NamespaceError> {
+    match parse(text).map_err(|Problems(errors)| <[_; 1]>::try_from(errors)) {
         Err(Ok([error])) => match error.kind {
             ErrorKind::Namespace(error) => Ok(error),
             other => Err(format!("expected a namespace error, got {other:?}").into()),
@@ -46,7 +44,6 @@ fn computed<R>(relation: R, rewrite: Rewrite<R>) -> Declared<R, &'static str> {
 fn names(cycle: &[&str]) -> NamespaceError {
     NamespaceError::RewriteCycle {
         path: cycle.iter().map(|name| (*name).to_owned()).collect(),
-        omitted: 0,
     }
 }
 
@@ -54,8 +51,8 @@ fn names(cycle: &[&str]) -> NamespaceError {
 async fn a_refused_document_stores_no_namespace() -> TestResult {
     let world = World::new();
     let documents = [
-        r#"{ "file": { "owner": { "constraints": ["identity"] } } }"#,
-        r#"{ "folder": { "viewer": "editor" } }"#,
+        "namespace: file\n  owner<@identity>\n",
+        "namespace: folder\n  viewer: editor\n",
     ];
     let refused = world.load_namespaces(&documents).await;
     assert!(
@@ -71,18 +68,16 @@ async fn a_refused_document_stores_no_namespace() -> TestResult {
 
 #[test]
 fn a_cycle_through_a_fact_is_left_to_evaluation() {
-    let json = r#"{ "folder": {
-        "parent": { "constraints": ["identity"] },
-        "viewer": { "rewrite": "this | (parent, viewer)", "constraints": ["identity"] }
-    } }"#;
-    assert!(load(json).is_ok());
+    let text = "namespace: folder
+  parent<@identity>
+  viewer<@identity>: this | (parent, viewer)
+";
+    assert!(load(text).is_ok());
 }
 
 #[test]
 fn a_relation_declared_twice_is_refused() -> TestResult {
-    let error = refused(
-        r#"{ "file": { "owner": { "constraints": ["identity"] }, "owner": { "constraints": ["identity"] } } }"#,
-    )?;
+    let error = refused("namespace: file\n  owner<@identity>\n  owner<@identity>\n")?;
     assert_eq!(error, NamespaceError::DuplicateRelation("owner".to_owned()));
     assert_eq!(
         error.to_string(),
@@ -93,21 +88,21 @@ fn a_relation_declared_twice_is_refused() -> TestResult {
 
 #[test]
 fn a_namespace_document_is_refused_as_a_whole() -> TestResult {
-    let result =
-        load(r#"{ "file": { "owner": { "constraints": ["identity"] }, "viewer": "editor" } }"#);
+    let result = load("namespace: file\n  owner<@identity>\n  viewer: editor\n");
     let Err(error) = result else {
         return Err(format!("expected a refused document, got {result:?}").into());
     };
     assert_eq!(
         error.to_string(),
-        "relation 'viewer': relation 'viewer' references 'editor', which the namespace doesn't declare"
+        "line 3, column 3: namespace 'file', relation 'viewer': \
+         relation 'viewer' references 'editor', which the namespace doesn't declare"
     );
     Ok(())
 }
 
 #[test]
 fn a_computed_subjectset_must_be_declared() -> TestResult {
-    let error = refused(r#"{ "file": { "viewer": "owner" } }"#)?;
+    let error = refused("namespace: file\n  viewer: owner\n")?;
     assert_eq!(
         error.to_string(),
         "relation 'viewer' references 'owner', which the namespace doesn't declare"
@@ -117,11 +112,8 @@ fn a_computed_subjectset_must_be_declared() -> TestResult {
 
 #[test]
 fn a_factset_must_be_declared() -> TestResult {
-    let json = r#"{ "file": {
-        "viewer": "(parent, viewer)"
-    } }"#;
     assert_eq!(
-        refused(json)?,
+        refused("namespace: file\n  viewer: (parent, viewer)\n")?,
         NamespaceError::DanglingReference {
             relation: "viewer".to_owned(),
             target: "parent".to_owned(),
@@ -132,20 +124,13 @@ fn a_factset_must_be_declared() -> TestResult {
 
 #[test]
 fn a_relation_followed_in_another_namespace_is_left_to_the_write() {
-    let json = r#"{ "file": {
-        "parent": { "constraints": ["folder", "identity"] },
-        "viewer": "(parent, anything)"
-    } }"#;
-    assert!(load(json).is_ok());
+    let text = "namespace: file\n  parent<folder, @identity>\n  viewer: (parent, anything)\n";
+    assert!(load(text).is_ok());
 }
 
 #[test]
 fn a_cycle_of_computed_subjectsets_is_refused() -> TestResult {
-    let json = r#"{ "file": {
-        "editor": "viewer",
-        "viewer": { "rewrite": "this | editor", "constraints": ["identity"] }
-    } }"#;
-    let error = refused(json)?;
+    let error = refused("namespace: file\n  editor: viewer\n  viewer<@identity>: this | editor\n")?;
     assert_eq!(error, names(&["editor", "viewer", "editor"]));
     assert_eq!(
         error.to_string(),
@@ -156,31 +141,22 @@ fn a_cycle_of_computed_subjectsets_is_refused() -> TestResult {
 
 #[test]
 fn a_relation_excluding_itself_is_refused() -> TestResult {
-    let json =
-        r#"{ "file": { "viewer": { "rewrite": "this ! viewer", "constraints": ["identity"] } } }"#;
-    assert_eq!(refused(json)?, names(&["viewer", "viewer"]));
+    let text = "namespace: file\n  viewer<@identity>: this ! viewer\n";
+    assert_eq!(refused(text)?, names(&["viewer", "viewer"]));
     Ok(())
 }
 
 #[test]
 fn a_cycle_is_reported_from_where_it_closes() -> TestResult {
-    let json = r#"{ "file": {
-        "a": "b",
-        "b": "c",
-        "c": "b"
-    } }"#;
-    assert_eq!(refused(json)?, names(&["b", "c", "b"]));
+    let text = "namespace: file\n  a: b\n  b: c\n  c: b\n";
+    assert_eq!(refused(text)?, names(&["b", "c", "b"]));
     Ok(())
 }
 
 #[test]
 fn relations_sharing_a_target_are_no_cycle() {
-    let json = r#"{ "file": {
-        "a": "c",
-        "b": "c | a",
-        "c": { "constraints": ["identity"] }
-    } }"#;
-    assert!(load(json).is_ok());
+    let text = "namespace: file\n  a: c\n  b: c | a\n  c<@identity>\n";
+    assert!(load(text).is_ok());
 }
 
 /// A chain of single-operand unions, `levels` deep counting the leaf.
@@ -204,42 +180,48 @@ async fn declare(rewrite: Rewrite<&'static str>) -> Result<(), Vec<NamespaceErro
 }
 
 #[tokio::test]
-async fn a_rewrite_tree_may_be_max_depth_deep() {
-    assert_eq!(declare(nested(MAX_REWRITE_DEPTH)).await, Ok(()));
+async fn a_rewrite_tree_may_be_as_deep_as_the_limit() {
+    assert_eq!(declare(nested(DEFAULT_REWRITE_DEPTH)).await, Ok(()));
 }
 
 #[tokio::test]
 async fn a_deeper_rewrite_tree_is_refused() {
     assert_eq!(
-        declare(nested(MAX_REWRITE_DEPTH + 1)).await,
-        Err(vec![NamespaceError::TooDeep])
+        declare(nested(DEFAULT_REWRITE_DEPTH + 1)).await,
+        Err(vec![NamespaceError::TooDeep(DEFAULT_REWRITE_DEPTH)])
     );
     assert_eq!(
-        NamespaceError::TooDeep.to_string(),
+        NamespaceError::TooDeep(DEFAULT_REWRITE_DEPTH).to_string(),
         "a rewrite tree deeper than 100 levels is refused"
     );
 }
 
 #[tokio::test]
 async fn a_deeper_exclusion_base_is_refused() {
-    let base = nested_in(MAX_REWRITE_DEPTH + 1, |rewrite| {
+    let base = nested_in(DEFAULT_REWRITE_DEPTH + 1, |rewrite| {
         Exclusion(Box::new(rewrite), Box::new(This))
     });
-    assert_eq!(declare(base).await, Err(vec![NamespaceError::TooDeep]));
+    assert_eq!(
+        declare(base).await,
+        Err(vec![NamespaceError::TooDeep(DEFAULT_REWRITE_DEPTH)])
+    );
 }
 
 #[tokio::test]
 async fn a_deeper_excluded_operand_is_refused() {
-    let excluded = nested_in(MAX_REWRITE_DEPTH + 1, |rewrite| {
+    let excluded = nested_in(DEFAULT_REWRITE_DEPTH + 1, |rewrite| {
         Exclusion(Box::new(This), Box::new(rewrite))
     });
-    assert_eq!(declare(excluded).await, Err(vec![NamespaceError::TooDeep]));
+    assert_eq!(
+        declare(excluded).await,
+        Err(vec![NamespaceError::TooDeep(DEFAULT_REWRITE_DEPTH)])
+    );
 }
 
 #[tokio::test]
 async fn redeclaring_a_relation_checks_the_whole_namespace_by_id() -> TestResult {
     let world = World::new();
-    world.declare("file", "owner", This, &["identity"]).await?;
+    world.declare("file", "owner", This, &["@identity"]).await?;
     world
         .declare("file", "editor", Computed("owner"), &[])
         .await?;
@@ -267,7 +249,7 @@ fn a_namespace_built_with_a_relation_twice_is_refused() {
     );
 }
 
-/// A namespace built in code bypasses the document limits, so its checks must
+/// A namespace built in code bypasses the document limit, so its checks must
 /// hold up at any size: a chain far longer than a document allows.
 #[test]
 fn a_long_chain_built_in_code_is_checked_without_a_crash() {
@@ -285,7 +267,7 @@ fn a_long_chain_built_in_code_is_checked_without_a_crash() {
 }
 
 #[test]
-fn a_large_cycle_built_in_code_is_one_problem() -> TestResult {
+fn a_large_cycle_built_in_code_is_one_problem_naming_every_relation() -> TestResult {
     let count = 100_000;
     let ring: Vec<_> = (0..count)
         .map(|i| computed(i, Computed((i + 1) % count)))
@@ -294,15 +276,14 @@ fn a_large_cycle_built_in_code_is_one_problem() -> TestResult {
     let [
         Problem {
             at: 0,
-            error: NamespaceError::RewriteCycle { path, omitted },
+            error: NamespaceError::RewriteCycle { path },
         },
     ] = problems.as_slice()
     else {
         return Err(format!("expected one cycle, got {} problems", problems.len()).into());
     };
-    assert_eq!(path.len(), MAX_CYCLE_NAMES + 1);
-    assert_eq!(*omitted, count - MAX_CYCLE_NAMES);
-    assert_eq!(path.first(), path.last());
+    let every: Vec<_> = (0..count).chain([0]).map(|i| i.to_string()).collect();
+    assert_eq!(*path, every);
     Ok(())
 }
 
@@ -341,14 +322,11 @@ fn a_refused_namespace_shows_one_problem_per_line() -> TestResult {
 }
 
 #[test]
-fn a_cycle_error_names_a_bounded_path() {
-    let error = NamespaceError::RewriteCycle {
-        path: vec!["a".to_owned(), "b".to_owned(), "a".to_owned()],
-        omitted: 3,
-    };
+fn a_cycle_error_names_its_whole_path() {
+    let error = names(&["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "a"]);
     assert_eq!(
         error.to_string(),
-        "rewrite cycle: a -> b -> ... 3 more -> a"
+        "rewrite cycle: a -> b -> c -> d -> e -> f -> g -> h -> i -> j -> a"
     );
 }
 
@@ -385,7 +363,7 @@ fn a_cycle_path_stays_within_its_relations() -> TestResult {
 
 #[test]
 fn a_relation_reading_this_without_constraints_is_refused() -> TestResult {
-    let Problems(errors) = parse(r#"{ "file": { "owner": "this", "viewer": "owner | this" } }"#)
+    let Problems(errors) = parse("namespace: file\n  owner: this\n  viewer: owner | this\n")
         .err()
         .ok_or("parsed")?;
     let [owner, viewer] = errors.as_slice() else {
@@ -397,18 +375,15 @@ fn a_relation_reading_this_without_constraints_is_refused() -> TestResult {
     ));
     assert_eq!(
         viewer.to_string(),
-        "relation 'viewer': relation 'viewer' reads 'this' and declares no constraints"
+        "line 3, column 3: namespace 'file', relation 'viewer': \
+         relation 'viewer' reads 'this' and declares no constraints"
     );
     Ok(())
 }
 
 #[test]
 fn a_computed_relation_with_constraints_is_refused() -> TestResult {
-    let json = r#"{ "file": {
-        "owner": { "constraints": ["identity"] },
-        "viewer": { "rewrite": "owner", "constraints": ["identity"] }
-    } }"#;
-    let error = refused(json)?;
+    let error = refused("namespace: file\n  owner<@identity>\n  viewer<@identity>: owner\n")?;
     assert_eq!(
         error,
         NamespaceError::ConstrainedComputed("viewer".to_owned())
@@ -422,7 +397,11 @@ fn a_computed_relation_with_constraints_is_refused() -> TestResult {
 
 #[test]
 fn a_rewrite_left_out_reads_this() -> TestResult {
-    let document = parse(r#"{ "file": { "owner": { "constraints": ["identity"] } } }"#)?;
+    let document = parse("namespace: file\n  owner<@identity>\n")?
+        .namespaces
+        .into_iter()
+        .next()
+        .ok_or("no namespace")?;
     let owner = "owner".parse()?;
     assert_eq!(
         document.relations.rewrite(&owner).map(|rewrite| &**rewrite),
@@ -438,11 +417,9 @@ fn a_rewrite_left_out_reads_this() -> TestResult {
 #[test]
 fn this_anywhere_in_a_rewrite_needs_constraints() -> TestResult {
     for rewrite in ["owner ! this", "owner & (this | owner)", "(this)"] {
-        let json = format!(
-            r#"{{ "file": {{ "owner": {{ "constraints": ["identity"] }}, "r": "{rewrite}" }} }}"#
-        );
+        let text = format!("namespace: file\n  owner<@identity>\n  r: {rewrite}\n");
         assert_eq!(
-            refused(&json)?,
+            refused(&text)?,
             NamespaceError::Unconstrained("r".to_owned()),
             "{rewrite}"
         );
@@ -452,54 +429,22 @@ fn this_anywhere_in_a_rewrite_needs_constraints() -> TestResult {
 
 #[test]
 fn a_constraint_written_twice_is_refused_once() -> TestResult {
-    let json = r#"{ "file": {
-        "owner": { "constraints": ["identity", "folder", "identity", "identity", "folder"] }
-    } }"#;
-    let Problems(errors) = parse(json).err().ok_or("parsed")?;
+    let text = "namespace: file\n  owner<@identity, folder, @identity, @identity, folder>\n";
+    let Problems(errors) = parse(text).err().ok_or("parsed")?;
     let found: Vec<_> = errors.iter().map(|error| error.kind.to_string()).collect();
     assert_eq!(
         found,
         [
-            "relation 'owner' declares constraint 'identity' more than once",
+            "relation 'owner' declares constraint '@identity' more than once",
             "relation 'owner' declares constraint 'folder' more than once",
         ]
     );
     Ok(())
 }
 
-/// A namespace whose `owner` takes `count` distinct namespaces.
-fn constrained(count: usize) -> String {
-    let constraints: Vec<_> = (0..count).map(|i| format!(r#""n{i}""#)).collect();
-    format!(
-        r#"{{ "file": {{ "owner": {{ "constraints": [{}] }} }} }}"#,
-        constraints.join(", ")
-    )
-}
-
-#[test]
-fn a_relation_declares_at_most_max_constraints() -> TestResult {
-    assert!(load(&constrained(MAX_CONSTRAINTS)).is_ok());
-    let error = refused(&constrained(MAX_CONSTRAINTS + 1))?;
-    assert_eq!(
-        error,
-        NamespaceError::TooManyConstraints {
-            relation: "owner".to_owned(),
-            count: MAX_CONSTRAINTS + 1,
-        }
-    );
-    assert_eq!(
-        error.to_string(),
-        "relation 'owner' declares 33 constraints, more than 32"
-    );
-    Ok(())
-}
-
 #[test]
 fn a_constraint_naming_its_own_namespace_needs_the_relation_declared() -> TestResult {
-    let json = r#"{ "group": {
-        "member": { "constraints": ["group#member", "group#admin", "identity"] }
-    } }"#;
-    let error = refused(json)?;
+    let error = refused("namespace: group\n  member<group#member, group#admin, @identity>\n")?;
     assert_eq!(
         error,
         NamespaceError::UndeclaredConstraint {
@@ -516,17 +461,16 @@ fn a_constraint_naming_its_own_namespace_needs_the_relation_declared() -> TestRe
 
 #[test]
 fn a_constraint_naming_another_namespace_is_left_to_the_write() {
-    let json = r#"{ "file": { "owner": { "constraints": ["group#member", "folder"] } } }"#;
-    assert!(load(json).is_ok());
+    assert!(load("namespace: file\n  owner<group#member, folder>\n").is_ok());
 }
 
 #[test]
 fn a_followed_relation_its_own_namespace_lacks_is_refused() -> TestResult {
-    let json = r#"{ "folder": {
-        "parent": { "constraints": ["folder", "identity", "folder#parent"] },
-        "viewer": "(parent, viewer) | (parent, missing) | (parent, missing)"
-    } }"#;
-    let error = refused(json)?;
+    let text = "namespace: folder
+  parent<folder, @identity, folder#parent>
+  viewer: (parent, viewer) | (parent, missing) | (parent, missing)
+";
+    let error = refused(text)?;
     assert_eq!(
         error,
         NamespaceError::UndeclaredFollowed {
@@ -543,15 +487,8 @@ fn a_followed_relation_its_own_namespace_lacks_is_refused() -> TestResult {
 }
 
 #[test]
-fn a_namespace_named_identity_is_refused() -> TestResult {
-    let Problems(errors) = parse(r#"{ "identity": {} }"#).err().ok_or("parsed")?;
-    let [error] = errors.as_slice() else {
-        return Err(format!("expected one error, got {errors:?}").into());
-    };
-    assert_eq!(error.to_string(), "'identity' is reserved");
-    assert!(load(r#"{ "identities": {} }"#).is_ok());
-    assert!(load(r#"{ "drive.identity": {} }"#).is_ok());
-    Ok(())
+fn a_namespace_may_be_named_identity() {
+    assert!(load("namespace: identity\n  owner<@identity, identity>\n").is_ok());
 }
 
 /// The checks that reach past a namespace answer for its own references,
@@ -585,7 +522,7 @@ fn references_ask_the_caller_about_other_namespaces() -> TestResult {
         "group" => Some(*relation == "owner"),
         _ => None,
     };
-    let problems = namespace.references(&"file", known);
+    let problems = namespace.references(&"file", known, usize::MAX);
     let errors: Vec<_> = problems
         .iter()
         .map(|problem| (problem.at, &problem.error))
@@ -601,7 +538,7 @@ fn references_ask_the_caller_about_other_namespaces() -> TestResult {
         ),]
     );
     let none = |_: &&str, _: &&str| Some(false);
-    let problems = namespace.references(&"file", none);
+    let problems = namespace.references(&"file", none, usize::MAX);
     let errors: Vec<_> = problems
         .iter()
         .map(|problem| problem.error.to_string())
@@ -613,9 +550,101 @@ fn references_ask_the_caller_about_other_namespaces() -> TestResult {
             "relation 'viewer' follows 'member', which namespace 'folder' doesn't declare",
         ]
     );
+    let first = namespace.references(&"file", none, 1);
+    assert_eq!(first, problems.into_iter().take(1).collect::<Vec<_>>());
     let all = |_: &&str, _: &&str| Some(true);
-    assert!(namespace.references(&"file", all).is_empty());
+    assert!(namespace.references(&"file", all, usize::MAX).is_empty());
     Ok(())
+}
+
+#[test]
+fn own_references_are_those_left_when_no_other_namespace_is_known() -> TestResult {
+    let followed = |factset, computed| Rewrite::FactTo { factset, computed };
+    let namespace = Namespace::new(vec![
+        (
+            "parent",
+            This,
+            vec![
+                Constraint::Resource("folder"),
+                Constraint::Resource("file"),
+                Constraint::Subjectset("file", "gone"),
+                Constraint::Subjectset("group", "gone"),
+            ],
+        ),
+        ("other", This, vec![Constraint::Resource("file")]),
+        (
+            "viewer",
+            Rewrite::Union(nonempty![
+                followed("parent", "missing"),
+                followed("other", "missing"),
+                followed("parent", "lost"),
+                followed("parent", "missing"),
+                followed("parent", "viewer"),
+            ]),
+            vec![],
+        ),
+        ("editor", followed("parent", "missing"), vec![]),
+    ])?;
+    let problems = namespace.own_references(&"file");
+    assert_eq!(
+        problems,
+        namespace.references(&"file", |_, _| None, usize::MAX)
+    );
+    let found: Vec<_> = problems
+        .iter()
+        .map(|problem| problem.error.to_string())
+        .collect();
+    assert_eq!(
+        found,
+        [
+            "relation 'parent' has constraint 'file#gone', whose namespace doesn't declare its relation",
+            "relation 'viewer' follows 'missing', which namespace 'file' doesn't declare",
+            "relation 'viewer' follows 'lost', which namespace 'file' doesn't declare",
+            "relation 'editor' follows 'missing', which namespace 'file' doesn't declare",
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_problem_quotes_the_names_it_carries() -> TestResult {
+    let long = "n".repeat(1000);
+    let cut = quote(&long);
+    let name = long.as_str();
+    let Problems(problems) =
+        Namespace::<_, &str>::new(vec![(name, Computed("gone"), vec![]), (name, This, vec![])])
+            .err()
+            .ok_or("built")?;
+    let errors: Vec<_> = problems.into_iter().map(|problem| problem.error).collect();
+    assert_eq!(
+        errors,
+        [
+            NamespaceError::DanglingReference {
+                relation: cut.clone(),
+                target: "gone".to_owned(),
+            },
+            NamespaceError::DuplicateRelation(cut.clone()),
+            NamespaceError::Unconstrained(cut),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn a_rewrite_reads_this_and_lists_its_fact_tos_in_tree_order() {
+    let followed = |factset| Rewrite::FactTo {
+        factset,
+        computed: "c",
+    };
+    let rewrite = Rewrite::Union(nonempty![
+        Rewrite::Exclusion(Box::new(followed("a")), Box::new(followed("b"))),
+        Rewrite::Intersection(nonempty![followed("d"), This]),
+        followed("e"),
+    ]);
+    assert!(rewrite.reads_this());
+    assert!(!followed("a").reads_this());
+    let factsets: Vec<_> = rewrite.fact_tos().map(|(factset, _)| *factset).collect();
+    assert_eq!(factsets, ["a", "b", "d", "e"]);
 }
 
 #[test]
@@ -725,11 +754,13 @@ fn a_constraint_admits_only_its_kind_of_subject() -> TestResult {
     Ok(())
 }
 
-/// A namespace built in code bypasses the document limits, so a relation
-/// with far more constraints than the limit is refused without a crash.
+/// A namespace built in code bypasses the document limit, so a relation
+/// with a great many constraints is checked without a crash.
 #[test]
-fn far_more_constraints_built_in_code_are_one_problem() -> TestResult {
-    let constraints: Vec<_> = (0..100_000).map(Constraint::Resource).collect();
+fn many_constraints_built_in_code_are_checked() -> TestResult {
+    let mut constraints: Vec<_> = (0..100_000).map(Constraint::Resource).collect();
+    assert!(Namespace::new(vec![(0, This, constraints.clone())]).is_ok());
+    constraints.push(Constraint::Resource(7));
     let Problems(problems) = Namespace::new(vec![(0, This, constraints)])
         .err()
         .ok_or("built")?;
@@ -737,11 +768,44 @@ fn far_more_constraints_built_in_code_are_one_problem() -> TestResult {
         problems,
         [Problem {
             at: 0,
-            error: NamespaceError::TooManyConstraints {
+            error: NamespaceError::DuplicateConstraint {
                 relation: "0".to_owned(),
-                count: 100_000,
+                constraint: "7".to_owned(),
             },
         }]
     );
     Ok(())
+}
+
+#[test]
+fn a_depth_other_than_the_default_holds() -> TestResult {
+    let deep = |levels| vec![("deep", nested(levels), vec![Constraint::Identity])];
+    assert!(Namespace::<_, &str>::with_depth(deep(3), 3).is_ok());
+    let Problems(problems) = Namespace::<_, &str>::with_depth(deep(4), 3)
+        .err()
+        .ok_or("built")?;
+    let [problem, ..] = problems.as_slice() else {
+        return Err("expected a problem".into());
+    };
+    assert_eq!(problem.error, NamespaceError::TooDeep(3));
+    assert_eq!(
+        problem.error.to_string(),
+        "a rewrite tree deeper than 3 levels is refused"
+    );
+    let deeper = DEFAULT_REWRITE_DEPTH + 50;
+    assert!(Namespace::<_, &str>::with_depth(deep(deeper), deeper).is_ok());
+    Ok(())
+}
+
+#[test]
+fn a_constraint_displays_as_a_document_writes_it() {
+    let shown: Vec<_> = [
+        Constraint::Identity,
+        Constraint::Resource("folder"),
+        Constraint::Subjectset("group", "member"),
+    ]
+    .iter()
+    .map(ToString::to_string)
+    .collect();
+    assert_eq!(shown, ["@identity", "folder", "group#member"]);
 }

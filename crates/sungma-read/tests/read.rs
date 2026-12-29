@@ -10,7 +10,7 @@ use sungma::{
     revision::Revision,
     rewrite::Rewrite,
 };
-use sungma_lang::namespace;
+use sungma_lang::tdl;
 use sungma_names::intern::LeasingInterner;
 use sungma_names::{read::NameRows, write::NameRowWriter};
 use sungma_names::{resolve, store::ReadingDictionary};
@@ -27,13 +27,10 @@ use sungma_write::{
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
-type Print = fn(&NamespaceName, &Namespace<RelationName, NamespaceName>) -> Result<String, String>;
+type Print = fn(&NamespaceName, &Namespace<RelationName, NamespaceName>) -> String;
 
-fn print(
-    name: &NamespaceName,
-    relations: &Namespace<RelationName, NamespaceName>,
-) -> Result<String, String> {
-    namespace::print(name, relations).map_err(|error| error.to_string())
+fn print(name: &NamespaceName, relations: &Namespace<RelationName, NamespaceName>) -> String {
+    tdl::print(&[(name, relations)])
 }
 
 struct World {
@@ -72,7 +69,7 @@ impl World {
         relations: &[&str],
         write: Write,
     ) -> TestResult<Revision> {
-        self.constrained(name, relations, &["identity"], write)
+        self.constrained(name, relations, &["@identity"], write)
             .await
     }
 
@@ -95,7 +92,7 @@ impl World {
             .map(|relation| {
                 let constraints = constraints
                     .iter()
-                    .map(|text| namespace::constraint(text).map_err(|error| format!("{error:?}")))
+                    .map(|text| tdl::constraint(text).map_err(|error| format!("{error:?}")))
                     .collect::<Result<_, _>>()?;
                 Ok((relation.parse()?, Rewrite::This, constraints))
             })
@@ -161,7 +158,7 @@ fn person(name: &str) -> TestResult<SubjectName> {
 async fn facts_read_back_in_subject_order_and_one_by_one() -> TestResult {
     let world = World::new();
     world.namespace("group", &["member"], Write::Create).await?;
-    let owners = ["identity", "group", "group#member"];
+    let owners = ["@identity", "group", "group#member"];
     world
         .constrained("file", &["owner"], &owners, Write::Create)
         .await?;
@@ -240,7 +237,7 @@ async fn a_namespace_reads_as_its_stored_document() -> TestResult {
     assert_eq!(version.revision, created);
     assert_eq!(
         version.document,
-        "{\n  \"file\": {\n    \"owner\": {\n      \"constraints\": [\"identity\"]\n    },\n    \"viewer\": {\n      \"constraints\": [\"identity\"]\n    }\n  }\n}\n"
+        "namespace: file\n  owner<@identity>\n  viewer<@identity>\n"
     );
     world.namespace("file", &[], Write::Retire(created)).await?;
     assert_eq!(service.read(&file, None).await?.version, None);

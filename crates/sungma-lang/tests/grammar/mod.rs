@@ -1,6 +1,6 @@
-//! The rewrite grammar's cases, the oracle every form's tests share: each
-//! form parses every valid case to its tree and prints it canonically, and
-//! refuses every invalid case where it goes wrong.
+//! The rewrite grammar's cases, the oracle the TDL tests read: each valid
+//! case parses to its tree and prints canonically, and each invalid case is
+//! refused where it goes wrong.
 
 use sungma::{
     name::{MAX_RELATION_BYTES, RelationName},
@@ -13,35 +13,32 @@ pub const DECLARED: [&str; 12] = [
     "a", "b", "c", "d", "p", "_a", "a1", "_", "thisone", "this_", "_this", "THIS1",
 ];
 
-fn name(name: &str) -> Rewrite<RelationName> {
+pub fn name(name: &str) -> Rewrite<RelationName> {
     Computed(RelationName::new_unchecked(name))
 }
 
-fn fact_to(factset: &str, computed: &str) -> Rewrite<RelationName> {
+pub fn fact_to(factset: &str, computed: &str) -> Rewrite<RelationName> {
     FactTo {
         factset: RelationName::new_unchecked(factset),
         computed: RelationName::new_unchecked(computed),
     }
 }
 
-fn union(
+pub fn union(
     first: Rewrite<RelationName>,
     rest: impl IntoIterator<Item = Rewrite<RelationName>>,
 ) -> Rewrite<RelationName> {
     Union(NonEmpty::with_rest(first, rest.into_iter().collect()))
 }
 
-fn intersection(
+pub fn intersection(
     first: Rewrite<RelationName>,
     rest: impl IntoIterator<Item = Rewrite<RelationName>>,
 ) -> Rewrite<RelationName> {
     Intersection(NonEmpty::with_rest(first, rest.into_iter().collect()))
 }
 
-fn exclusion(
-    base: Rewrite<RelationName>,
-    excluded: Rewrite<RelationName>,
-) -> Rewrite<RelationName> {
+pub fn exclusion<N>(base: Rewrite<N>, excluded: Rewrite<N>) -> Rewrite<N> {
     Exclusion(Box::new(base), Box::new(excluded))
 }
 
@@ -180,8 +177,7 @@ const RELATION: &str = "a relation name";
 
 /// Expressions the grammar refuses, each with the column, counting
 /// characters from 1, where it goes wrong, what is found there, and what was
-/// expected. A form whose rewrites aren't followed by the end expects more
-/// than [`END`] where an expression could have ended.
+/// expected.
 pub fn invalid() -> Vec<(&'static str, usize, &'static str, &'static str)> {
     vec![
         ("   ", 4, "the end", TERM),
@@ -217,7 +213,9 @@ pub fn invalid() -> Vec<(&'static str, usize, &'static str, &'static str)> {
         ("a.b", 2, "'.'", END),
         ("1a", 1, "'1'", TERM),
         ("a#b", 2, "'#'", END),
-        ("a:b", 2, "':'", END),
+        ("a = b", 3, "'='", END),
+        ("a > b", 3, "'>'", END),
+        ("a @ b", 3, "'@'", END),
         ("a-b", 2, "'-'", END),
         ("a | b ; c", 7, "';'", END),
         ("a ~ b", 3, "'~'", END),

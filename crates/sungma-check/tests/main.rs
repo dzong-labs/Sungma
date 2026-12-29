@@ -3,7 +3,7 @@
 
 use std::process::{Command, Output};
 
-use sungma_dynamodb::{Table, local};
+use sungma_dynamodb::{Table, local, testkit};
 
 type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
@@ -54,7 +54,8 @@ async fn the_server_runs_on_dynamodb_when_given_a_url() -> TestResult {
     let Some(url) = dynamodb_url() else {
         return Ok(());
     };
-    let name = format!("sungma-check-{}", std::process::id());
+    let name = testkit::name("sungma-check");
+    let _deleted = testkit::Scratch::new(&url, &name);
     let env = [
         ("SUNGMA_DYNAMODB_URL", url.as_str()),
         ("SUNGMA_DYNAMODB_TABLE", name.as_str()),

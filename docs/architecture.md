@@ -38,7 +38,7 @@ Dependencies point one way, from the services down to the kernel:
 - `sungma-table`: the key-value table, with a memory table for tests. `sungma-dynamodb` implements it on DynamoDB.
 - `sungma-schema`: where each kind of row lives on the table, shared by the contexts that write and read it.
 - `sungma-names`: names and the ids interned for them.
-- `sungma-lang`: namespace documents and fact JSON, parsed into the kernel's model and printed back.
+- `sungma-lang`: theory documents and fact JSON, parsed into the kernel's model and printed back.
 - `sungma-http`: what the HTTP services share.
 - `bounded-clock`, a Git dependency rather than a workspace crate: the revision clock. [Write order](specs/write-order.md) says how writes use it.
 - `sungma-check`, `sungma-read` and `sungma-write`: the services, each a library with its binary behind the `server` feature.
@@ -61,5 +61,5 @@ The [threat model](notes/threat-model.md) says what each input may control.
 
 - [Sample](sample.md): files, folders and groups, with a trace of one check.
 - [Glossary](glossary): the domain terms.
-- [Specs](specs): namespace documents, fact documents, namespace writes, write order, one timeline and the table.
+- [Specs](specs): theory documents, fact documents, namespace writes, write order, one timeline and the table.
 - [Notes](notes): open work and the current thinking on it.

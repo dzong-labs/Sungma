@@ -18,7 +18,7 @@ required-features = ["server"]
 [dependencies]
 axum = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
-serde_json = { workspace = true, optional = true, features = ["raw_value"] }
+serde_json = { workspace = true, optional = true }
 sungma.workspace = true
 sungma-dynamodb = { workspace = true, optional = true }
 sungma-http = { workspace = true, optional = true }
@@ -33,7 +33,7 @@ tokio = { workspace = true, optional = true, features = ["macros", "rt-multi-thr
 bounded-clock.workspace = true
 http-body-util.workspace = true
 serde_json.workspace = true
-sungma-dynamodb.workspace = true
+sungma-dynamodb = { workspace = true, features = ["testkit"] }
 sungma-lang.workspace = true
 sungma-names.workspace = true
 sungma-node.workspace = true

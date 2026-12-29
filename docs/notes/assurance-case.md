@@ -44,8 +44,8 @@ The design applies Saltzer and Schroeder's principles, and the requirements foll
 | Weakness | Countermeasure | Evidence |
 | --- | --- | --- |
 | Incorrect authorization (CWE-863) | One evaluator, at a revision, with the grounds for each `member` | Closure and decision tests, and the Kleene-logic property: `crates/sungma-check/tests/closure.rs`, `decision.rs` |
-| Uncontrolled resource consumption (CWE-400, CWE-674) | Limits on body size, names, documents, expression length, rewrite nesting, subjectsets per check and rows per write; an explicit stack, not recursion, for cycle search | Limit tests in `crates/sungma/tests/namespace.rs`, `crates/sungma-lang/tests/namespace.rs` and `crates/sungma-write/tests/facts.rs` |
-| Crashes on malformed input (CWE-20, CWE-248) | Production code denies `unwrap`, `expect`, `panic!` and indexing by lint, each exception marked with its reason | Three fuzz targets with AddressSanitizer, debug assertions and overflow checks: `fuzz/`; "never panics" properties for every document parser |
+| Uncontrolled resource consumption (CWE-400, CWE-674) | Limits on body size, names, rewrite nesting, subjectsets per check and rows per write; an explicit stack, not recursion, for cycle search | Limit tests in `crates/sungma/tests/namespace.rs`, `crates/sungma-lang/tests/tdl.rs` and `crates/sungma-write/tests/facts.rs` |
+| Crashes on malformed input (CWE-20, CWE-248) | Production code denies `unwrap`, `expect`, `panic!` and indexing by lint, each exception marked with its reason | Two fuzz targets with AddressSanitizer, debug assertions and overflow checks: `fuzz/`; "never panics" properties for every document parser |
 | Memory corruption (CWE-787, CWE-416) | Safe Rust: the workspace forbids `unsafe` | The workspace lints, and a CI check that every crate inherits them |
 | Cross-site request forgery (CWE-352) | State changes need `HX-Request: true`; the session cookie is `SameSite=Lax` | `crates/sungma-bff/tests/bff.rs` |
 | Session fixation (CWE-384) | The session id changes at sign-in | `crates/sungma-bff/tests/bff.rs` |

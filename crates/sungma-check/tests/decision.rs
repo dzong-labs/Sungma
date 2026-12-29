@@ -181,7 +181,9 @@ async fn replay_reads_the_namespace_versions_of_its_revision() -> TestResult {
     .await?;
 
     // A later version makes `viewer` only the facts stored under it.
-    world.declare("file", "viewer", This, &["identity"]).await?;
+    world
+        .declare("file", "viewer", This, &["@identity"])
+        .await?;
 
     let now = decide(
         &world,

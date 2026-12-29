@@ -1,15 +1,14 @@
-//! `POST /namespaces/write` and `POST /namespaces/read`, on each store.
+//! `POST /namespaces/write`, `POST /namespaces/retire` and
+//! `POST /namespaces/read`, on each store.
 
 mod common;
 
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
-use common::{TestResult, field, message, post, post_raw, stores};
-
-async fn write(app: &axum::Router, body: Value) -> TestResult<(StatusCode, Value)> {
-    post(app, "/namespaces/write", body).await
-}
+use common::{
+    TestResult, field, message, post, post_raw, retire_namespace, stores, write_namespace,
+};
 
 async fn read(app: &axum::Router, body: Value) -> TestResult<(StatusCode, Value)> {
     post(app, "/namespaces/read", body).await
@@ -18,9 +17,10 @@ async fn read(app: &axum::Router, body: Value) -> TestResult<(StatusCode, Value)
 #[tokio::test]
 async fn a_namespace_is_created_read_versioned_and_retired() -> TestResult {
     for (store, app) in stores().await? {
-        let (status, created) = write(
+        let (status, created) = write_namespace(
             &app,
-            json!({ "create": { "file": { "viewer": "owner", "owner": { "constraints": ["identity"] } } } }),
+            "namespace: file\n  viewer: owner\n  owner<@identity>\n",
+            None,
         )
         .await?;
         assert_eq!(status, StatusCode::OK, "{store}: {created}");
@@ -30,17 +30,14 @@ async fn a_namespace_is_created_read_versioned_and_retired() -> TestResult {
         assert_eq!(status, StatusCode::OK, "{store}: {reply}");
         assert_eq!(
             *field(&reply, "document")?,
-            json!({ "file": { "owner": { "constraints": ["identity"] }, "viewer": "owner" } }),
+            json!("namespace: file\n  owner<@identity>\n  viewer: owner\n"),
             "{store}"
         );
         assert_eq!(*field(&reply, "version")?, v1, "{store}");
         assert_eq!(*field(&reply, "zookie")?, v1, "{store}");
 
-        let (status, versioned) = write(
-            &app,
-            json!({ "new_version": { "file": { "owner": { "constraints": ["identity"] } } }, "based_on": v1 }),
-        )
-        .await?;
+        let (status, versioned) =
+            write_namespace(&app, "namespace: file\n  owner<@identity>\n", Some(&v1)).await?;
         assert_eq!(status, StatusCode::OK, "{store}: {versioned}");
         let v2 = field(&versioned, "zookie")?.clone();
         assert!(
@@ -51,7 +48,7 @@ async fn a_namespace_is_created_read_versioned_and_retired() -> TestResult {
         let (_, reply) = read(&app, json!({ "namespace": "file" })).await?;
         assert_eq!(
             *field(&reply, "document")?,
-            json!({ "file": { "owner": { "constraints": ["identity"] } } })
+            json!("namespace: file\n  owner<@identity>\n")
         );
         assert_eq!(*field(&reply, "version")?, v2, "{store}");
 
@@ -59,7 +56,7 @@ async fn a_namespace_is_created_read_versioned_and_retired() -> TestResult {
         let (_, reply) = read(&app, json!({ "namespace": "file", "zookie": v1 })).await?;
         assert_eq!(*field(&reply, "version")?, v2, "{store}");
 
-        let (status, retired) = write(&app, json!({ "retire": "file", "based_on": v2 })).await?;
+        let (status, retired) = retire_namespace(&app, "file", &v2).await?;
         assert_eq!(status, StatusCode::OK, "{store}: {retired}");
 
         let (status, reply) = read(&app, json!({ "namespace": "file" })).await?;
@@ -67,7 +64,7 @@ async fn a_namespace_is_created_read_versioned_and_retired() -> TestResult {
         assert!(message(&reply)?.contains("file"), "{store}");
 
         // Created again after its retirement.
-        let (status, reply) = write(&app, json!({ "create": { "file": {} } })).await?;
+        let (status, reply) = write_namespace(&app, "namespace: file\n", None).await?;
         assert_eq!(status, StatusCode::OK, "{store}: {reply}");
     }
     Ok(())
@@ -106,7 +103,7 @@ async fn a_read_of_a_namespace_never_written_finds_no_version() -> TestResult {
 #[tokio::test]
 async fn a_zookie_ahead_of_the_latest_revision_is_refused() -> TestResult {
     for (store, app) in stores().await? {
-        let (_, created) = write(&app, json!({ "create": { "file": {} } })).await?;
+        let (_, created) = write_namespace(&app, "namespace: file\n", None).await?;
         let ahead = field(field(&created, "zookie")?, "revision")?
             .as_u64()
             .ok_or("the revision isn't a number")?
