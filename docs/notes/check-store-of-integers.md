@@ -23,7 +23,7 @@ A proposal, not a decision. [#313](https://github.com/dzong-labs/Sungma/issues/3
 
 ## Why Check needs its own store
 
-Check asks one question over and over as it walks the graph: what is under this [[subjectset]]? Read wants history, joins and large scans. A store that suits one is poor for the other, and Check has to stay fast and available whatever Read is doing. So Check reads from a store of its own, built from the ledger, which holds every [[fact]] and namespace version.
+Check asks one question over and over as it walks the graph: what is under this [[subjectset]]? Read wants history, joins and large scans. A store that suits one is poor for the other, and Check has to stay fast and available whatever Read is doing. So Check reads from a store of its own, built from the register, which holds every [[fact]] and namespace version with its [[span]].
 
 Everything in it is an integer. Strings are looked up once, when a request arrives, and again only if an answer names what it found.
 
@@ -91,7 +91,7 @@ The `2` appears as an operator and as a relation, and its position says which. R
 
 This is Polish notation. The operator comes first so that a check can stop early: it knows it's in a union before it reads the operands, so the first one that holds is enough.
 
-The ledger keeps the namespace document as text. Bytecode is compiled from it when the store is built, so its format can change by building the store again.
+The register keeps the namespace document as text. Bytecode is compiled from it when the store is built, so its format can change by building the store again.
 
 ## Facts
 
@@ -143,9 +143,9 @@ The data is only added to, which suits a log-structured merge tree: new entries 
 
 Prototype on RocksDB, which does all of that already, and takes the keys above as they are. Write a format of our own only if measurements show it's worth it. Fixed-width rows, or a table for each fact type, may then search faster.
 
-## The same shape in the ledger
+## The same shape in the register
 
-If the ledger is a relational database, a fact is one table with the same parts as columns:
+If the register is a relational database, a fact is one table with the same parts as columns:
 
 ```sql
 create table fact (
@@ -172,8 +172,8 @@ The type says which subject columns are filled, and a check constraint holds tha
 
 ## Open
 
-1. How the store is fed from the ledger and kept current, and what a check does when the caller's revision token is ahead of it.
+1. How the store is fed from the register and kept current, and what a check does when the caller's revision token is ahead of it.
 2. Whether each operand carries its length, so a check can skip the ones it doesn't need without reading them.
 3. How resources and identities get their ids.
-4. Whether Check has to answer at past revisions from this store, or only at the latest, with replays read from the ledger.
+4. Whether Check has to answer at past revisions from this store, or only at the latest, with replays read from the register.
 5. How large a store fits in one node's memory, and what happens past that.
