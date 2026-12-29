@@ -113,32 +113,96 @@ namespace: check
   checker<@identity, group#member>: (this | (parent, checker)) ! excluded
 ```
 
-Drawn as a graph, each namespace is a node, and each relation's constraints are its edges. Solid edges are the `parent` and `protected` links that rewrites follow. Dashed edges go to identities, the keys of people and clients named in facts, and to groups, whose members are named through `group#member`.
+Drawn as a graph, each namespace is a box holding its relations. An arrow from one relation to another says that every member of the first is a member of the second. A solid arrow stays on one resource. A dotted one comes from the resource one level up, through `parent`: an `admin` of the root is an `admin` of every namespace whose `parent` is the root.
 
 ```mermaid
-flowchart LR
-  root["<b>sungma.root</b><br/>owner<br/>admin<br/>namespace_creator<br/>group_creator<br/>operator<br/>auditor<br/>reader<br/>writer<br/>fact_writer<br/>fact_reader<br/>directory_reader<br/>access_reader"]
-  namespace["<b>sungma.namespace</b><br/>parent<br/>protected<br/>owner<br/>admin<br/>writer<br/>reader<br/>fact_writer<br/>fact_reader<br/>auditor<br/>access_reader"]
-  relation["<b>sungma.relation</b><br/>parent<br/>writer<br/>reader"]
-  group["<b>sungma.group</b><br/>parent<br/>owner<br/>member<br/>access_reader"]
-  check["<b>sungma.check</b><br/>parent<br/>excluded<br/>checker"]
-  identity(["identity"])
-  namespace -- parent --> root
-  namespace -- protected --> root
-  relation -- parent --> namespace
-  group -- parent --> root
-  check -- parent --> check
-  root -. "owner, admin, namespace_creator, group_creator, operator, auditor, reader, writer, fact_writer, fact_reader, directory_reader" .-> identity
-  root -. "namespace_creator, group_creator, operator, auditor, reader, writer, fact_writer, fact_reader, directory_reader" .-> group
-  namespace -. "owner, admin, writer, reader, fact_writer, fact_reader, auditor" .-> identity
-  namespace -. "owner, admin, writer, reader, fact_writer, fact_reader, auditor" .-> group
-  relation -. "writer, reader" .-> identity
-  relation -. "writer, reader" .-> group
-  group -. "owner, member" .-> identity
-  group -. "owner, member" .-> group
-  check -. "excluded, checker" .-> identity
-  check -. "excluded, checker" .-> group
+flowchart TB
+  subgraph root["sungma.root"]
+    root_owner["owner"]
+    root_admin["admin"]
+    root_namespace_creator["namespace_creator"]
+    root_group_creator["group_creator"]
+    root_operator["operator"]
+    root_auditor["auditor"]
+    root_writer["writer"]
+    root_fact_writer["fact_writer"]
+    root_reader["reader"]
+    root_fact_reader["fact_reader"]
+    root_directory_reader["directory_reader"]
+    root_access_reader["access_reader"]
+    root_owner --> root_admin
+    root_admin --> root_namespace_creator
+    root_admin --> root_group_creator
+    root_admin --> root_operator
+    root_admin --> root_auditor
+    root_admin --> root_writer
+    root_admin --> root_fact_writer
+    root_auditor --> root_reader
+    root_auditor --> root_fact_reader
+    root_auditor --> root_directory_reader
+    root_auditor --> root_access_reader
+    root_fact_writer --> root_fact_reader
+  end
+  subgraph namespace["sungma.namespace"]
+    namespace_owner["owner"]
+    namespace_admin["admin"]
+    namespace_auditor["auditor"]
+    namespace_writer["writer"]
+    namespace_fact_writer["fact_writer"]
+    namespace_fact_reader["fact_reader"]
+    namespace_reader["reader"]
+    namespace_access_reader["access_reader"]
+    namespace_owner --> namespace_admin
+    namespace_admin --> namespace_writer
+    namespace_admin --> namespace_fact_writer
+    namespace_admin --> namespace_access_reader
+    namespace_auditor --> namespace_fact_reader
+    namespace_auditor --> namespace_reader
+    namespace_auditor --> namespace_access_reader
+    namespace_fact_writer --> namespace_fact_reader
+    namespace_fact_reader --> namespace_reader
+    namespace_writer --> namespace_reader
+  end
+  subgraph relation["sungma.relation"]
+    relation_writer["writer"]
+    relation_reader["reader"]
+    relation_writer --> relation_reader
+  end
+  subgraph group["sungma.group"]
+    group_owner["owner"]
+    group_member["member"]
+    group_access_reader["access_reader"]
+    group_owner --> group_access_reader
+  end
+  subgraph check["sungma.check"]
+    check_excluded["excluded"]
+    check_checker["checker"]
+    check_excluded -- "taken out" --x check_checker
+  end
+  root_owner -.-> namespace_owner
+  root_admin -.-> namespace_admin
+  root_writer -.-> namespace_writer
+  root_reader -.-> namespace_reader
+  root_fact_writer -.-> namespace_fact_writer
+  root_fact_reader -.-> namespace_fact_reader
+  root_auditor -.-> namespace_auditor
+  namespace_fact_writer -.-> relation_writer
+  namespace_fact_reader -.-> relation_reader
+  root_admin -.-> group_owner
+  root_auditor -.-> group_access_reader
+  root_reader ~~~ namespace_owner
+  root_reader ~~~ namespace_auditor
+  root_access_reader ~~~ group_owner
+  root_access_reader ~~~ group_member
+  namespace_reader ~~~ relation_writer
+  namespace_reader ~~~ check_excluded
 ```
+
+The graph leaves out three things:
+
+- **Facts of a relation's own.** Every relation but `access_reader` takes them. `parent` and `protected` bind resources. The root's `owner` and `admin` bind identities only, and the rest bind identities and groups' members.
+- **`protected`.** It takes the root's owners, admins, writers and fact writers back out of the ones `parent` brings to Sungma's own namespaces.
+- **`parent` inside `sungma.check`.** `checker` and `excluded` each take in their own members one level up, and `excluded` is taken out last.
 
 `access_reader` relations are computed subjectsets. On a resource, the closure is the set of subjects that may read the resource's facts, and the endpoints that list those facts guard with it:
 
