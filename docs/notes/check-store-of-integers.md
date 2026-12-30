@@ -36,16 +36,16 @@ Everything in it is an integer. Strings are looked up once, when a request arriv
 | Identity | 32 | Four billion is more than one deployment holds |
 | Resource | 64 | Resources can be very fine-grained, and grow with the facts |
 | Revision, epoch | 64 | Nanoseconds |
-| Fact type | 8 | Three types need 2 bits, and a byte is simpler |
+| Kind of subject | 8 | Three kinds need 2 bits, and a byte is simpler |
 
-[[interner]] interns only namespaces and relations, and rejects interning resources and identities because their dictionary would grow with the facts. This design needs ids for both, so that would be decided again. The dictionary needn't be in memory, since a walk never uses it.
+[[interner]] covers namespaces and relations. Resources and identities are interned too, each with ids of their own ([#350](https://github.com/dzong-labs/Sungma/issues/350)). Their dictionary grows with the facts, but it needn't be in memory, since a walk never uses it.
 
 ## Two tables
 
 | Table | Key | Value |
 | --- | --- | --- |
 | Rules | namespace, relation | epoch, bytecode |
-| Facts | namespace, relation, resource, type, subject, written | when it was retired, if it was |
+| Facts | namespace, relation, resource, kind, subject, written | when its span closed, if it has |
 
 The facts key starts with the rules key, so a check moves from one to the other without converting anything.
 
@@ -95,24 +95,12 @@ The register keeps the namespace document as text. Bytecode is compiled from it 
 
 ## Facts
 
-```
-key    | namespace 4 | relation 4 | resource 8 | type 1 | subject 4, 12 or 16 | written 8 |
-```
+Each fact is a row of integers, sorted by subjectset and then by the kind of its [[subject]]. The store keeps the revision it was written at after the row, as the end of the key, and the revision its span closed at as the value. [Fact rows](https://github.com/dzong-labs/sungma-check/blob/main/docs/specs/fact-rows.md), in Check's repository, specifies the bytes and the order.
 
-The first three parts are the subjectset the fact is stored under. The type says how to read the [[subject]]:
-
-| Type | Subject | Subject bytes | Key bytes |
-| --- | --- | --- | --- |
-| 1 | identity | 4 | 29 |
-| 2 | resource: namespace, resource | 12 | 37 |
-| 3 | subjectset: namespace, relation, resource | 16 | 41 |
-
-- **Sorted by subjectset,** so everything under one is a single run.
-- **Then by type,** so in a run the identities come first, then the resources, then the subjectsets. A check looks for the identity, and if it isn't there, goes straight to the subjectsets to follow.
+- **Everything under one subjectset is a single run,** with the identities first, then the subjectsets, then the resources. A check looks for the identity, and if it isn't there, goes straight to the subjectsets to follow.
 - **`written` is in every key,** because the epoch rule needs it.
-- **Integers in a key are stored most significant byte first,** so comparing bytes gives the same order as comparing numbers.
 
-A billion facts are roughly 29 to 41 GB before compression. Storing each subjectset once for its run would take 16 bytes off every row.
+A row takes 21 bytes for an identity, 33 for a subjectset and 29 for a resource, and each revision takes 8 more. A billion facts, each with the revision it was written at, are roughly 29 to 41 GB before compression. Storing each subjectset once for its run would take 16 bytes off every row.
 
 ## A check
 
@@ -121,12 +109,12 @@ Is bob in `file:x#viewer`? Take `team` 2, `member` 4, `x` 10, `eng` 20 and `bob`
 | Key | Fact |
 | --- | --- |
 | `1, 2, 10, 1, 100, 15` | `file:x#viewer@alice`, written at 15 |
-| `1, 2, 10, 3, 2, 4, 20, 16` | `file:x#viewer@team:eng#member`, written at 16 |
+| `1, 2, 10, 2, 2, 4, 20, 16` | `file:x#viewer@team:eng#member`, written at 16 |
 | `2, 4, 20, 1, 101, 9` | `team:eng#member@bob`, written at 9 |
 
 1. Look up rule `1, 2`: epoch 13, and a union that starts with `this`.
 2. In facts `1, 2, 10`, look for identity `101`. It isn't there.
-3. In the same run, the subjectsets start at type 3. There is one: `2, 4, 20`, written at 16.
+3. In the same run, the subjectsets start at kind 2. There is one: `2, 4, 20`, written at 16.
 4. Look up rule `2, 4`: epoch 8, and `this`. The fact refers to both relations, and 16 is at or after 13 and 8, so it counts.
 5. In facts `2, 4, 20`, look for identity `101`. It's there, written at 9, which is at or after 8. Bob is a member, and the rest of the union isn't read.
 
@@ -135,7 +123,7 @@ Is bob in `file:x#viewer`? Take `team` 2, `member` 4, `x` 10, `eng` 20 and `bob`
 To answer at a past [[revision]], the store keeps what it would otherwise remove:
 
 - **Rules** add the revision each version starts at to the key: `namespace 4 | relation 4 | from 8`. A check at R takes the newest entry at or before R. Retiring a relation adds an entry with no bytecode. `from` isn't the epoch: changing `viewer`'s rewrite adds an entry and keeps its epoch, because it's still the same relation.
-- **Facts** keep their row, with the revision they were retired at as its value. A fact covers R when it was written at or before R and wasn't retired by then.
+- **Facts** keep their row, with the revision their span closed at.
 
 ## Where it's kept
 
@@ -174,6 +162,5 @@ The type says which subject columns are filled, and a check constraint holds tha
 
 1. How the store is fed from the register and kept current, and what a check does when the caller's revision token is ahead of it.
 2. Whether each operand carries its length, so a check can skip the ones it doesn't need without reading them.
-3. How resources and identities get their ids.
-4. Whether Check has to answer at past revisions from this store, or only at the latest, with replays read from the register.
-5. How large a store fits in one node's memory, and what happens past that.
+3. Whether Check has to answer at past revisions from this store, or only at the latest, with replays read from the register.
+4. How large a store fits in one node's memory, and what happens past that.
