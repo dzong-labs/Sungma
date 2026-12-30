@@ -33,12 +33,12 @@ Everything in it is an integer. Strings are looked up once, when a request arriv
 | --- | --- | --- |
 | Namespace | 32 | Interned today |
 | Relation | 32 | Interned today; one id for a name in every namespace |
-| Identity | 64 | Shares one pool of ids with resources |
+| Identity | 32 | Four billion is more than one deployment holds |
 | Resource | 64 | Resources can be very fine-grained, and grow with the facts |
 | Revision, epoch | 64 | Nanoseconds |
 | Kind of subject | 8 | Three kinds need 2 bits, and a byte is simpler |
 
-[[interner]] covers namespaces and relations. Resources and identities are interned too, in one pool of their own ([#350](https://github.com/dzong-labs/Sungma/issues/350)). Their dictionary grows with the facts, but it needn't be in memory, since a walk never uses it.
+[[interner]] covers namespaces and relations. Resources and identities are interned too, each with ids of their own ([#350](https://github.com/dzong-labs/Sungma/issues/350)). Their dictionary grows with the facts, but it needn't be in memory, since a walk never uses it.
 
 ## Two tables
 
@@ -100,7 +100,7 @@ Each fact is a row of integers, sorted by subjectset and then by the kind of its
 - **Everything under one subjectset is a single run,** with the identities first, then the subjectsets, then the resources. A check looks for the identity, and if it isn't there, goes straight to the subjectsets to follow.
 - **`written` is in every key,** because the epoch rule needs it.
 
-A row takes 25 bytes for an identity, 33 for a subjectset and 29 for a resource, and each revision takes 8 more. A billion facts, each with the revision it was written at, are roughly 33 to 41 GB before compression. Storing each subjectset once for its run would take 16 bytes off every row.
+A row takes 21 bytes for an identity, 33 for a subjectset and 29 for a resource, and each revision takes 8 more. A billion facts, each with the revision it was written at, are roughly 29 to 41 GB before compression. Storing each subjectset once for its run would take 16 bytes off every row.
 
 ## A check
 
@@ -142,7 +142,7 @@ create table fact (
   resource_id           bigint   not null references resource,
 
   fact_type             smallint not null references fact_type,
-  subject_identity_id   bigint   references identity,
+  subject_identity_id   int      references identity,
   subject_namespace_id  int      references namespace,
   subject_relation_id   int      references relation,
   subject_resource_id   bigint   references resource,
