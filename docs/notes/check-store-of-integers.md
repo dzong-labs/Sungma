@@ -95,12 +95,12 @@ The register keeps the namespace document as text. Bytecode is compiled from it 
 
 ## Facts
 
-Each fact is a row of integers, sorted by subjectset and then by the kind of its [[subject]]. [Fact rows](https://github.com/dzong-labs/sungma-check/blob/main/docs/specs/fact-rows.md), in Check's repository, specifies the bytes and the order.
+Each fact is a row of integers, sorted by subjectset and then by the kind of its [[subject]]. The store keeps the revision it was written at after the row, as the end of the key, and the revision its span closed at as the value. [Fact rows](https://github.com/dzong-labs/sungma-check/blob/main/docs/specs/fact-rows.md), in Check's repository, specifies the bytes and the order.
 
 - **Everything under one subjectset is a single run,** with the identities first, then the subjectsets, then the resources. A check looks for the identity, and if it isn't there, goes straight to the subjectsets to follow.
 - **`written` is in every key,** because the epoch rule needs it.
 
-A row takes 33 bytes for an identity, 41 for a subjectset and 37 for a resource, and 8 more once its span has closed. A billion facts are roughly 33 to 41 GB before compression. Storing each subjectset once for its run would take 16 bytes off every row.
+A row takes 25 bytes for an identity, 33 for a subjectset and 29 for a resource, and each revision takes 8 more. A billion facts, each with the revision it was written at, are roughly 33 to 41 GB before compression. Storing each subjectset once for its run would take 16 bytes off every row.
 
 ## A check
 
