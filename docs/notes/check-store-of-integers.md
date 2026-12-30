@@ -45,7 +45,7 @@ Everything in it is an integer. Strings are looked up once, when a request arriv
 | Table | Key | Value |
 | --- | --- | --- |
 | Rules | namespace, relation | epoch, bytecode |
-| Facts | namespace, relation, resource, kind, subject, written | when its span ended, if it has |
+| Facts | namespace, relation, resource, kind, subject, written | when its span closed, if it has |
 
 The facts key starts with the rules key, so a check moves from one to the other without converting anything.
 
@@ -95,12 +95,12 @@ The register keeps the namespace document as text. Bytecode is compiled from it 
 
 ## Facts
 
-Each fact is a row of integers, sorted by subjectset and then by the kind of its [[subject]]. [Fact rows](https://github.com/dzong-labs/sungma-check/blob/main/docs/specs/fact-rows.md), in Check's repository, specifies the bytes, the order and how a read at a revision uses them.
+Each fact is a row of integers, sorted by subjectset and then by the kind of its [[subject]]. [Fact rows](https://github.com/dzong-labs/sungma-check/blob/main/docs/specs/fact-rows.md), in Check's repository, specifies the bytes and the order.
 
-- **Everything under one subjectset is a single run,** with the identities first, then the resources, then the subjectsets. A check looks for the identity, and if it isn't there, goes straight to the subjectsets to follow.
+- **Everything under one subjectset is a single run,** with the identities first, then the subjectsets, then the resources. A check looks for the identity, and if it isn't there, goes straight to the subjectsets to follow.
 - **`written` is in every key,** because the epoch rule needs it.
 
-A row takes 33 bytes for an identity, 37 for a resource and 41 for a subjectset, and 8 more once its span has ended. A billion facts are roughly 33 to 41 GB before compression. Storing each subjectset once for its run would take 16 bytes off every row.
+A row takes 33 bytes for an identity, 41 for a subjectset and 37 for a resource, and 8 more once its span has closed. A billion facts are roughly 33 to 41 GB before compression. Storing each subjectset once for its run would take 16 bytes off every row.
 
 ## A check
 
@@ -109,12 +109,12 @@ Is bob in `file:x#viewer`? Take `team` 2, `member` 4, `x` 10, `eng` 20 and `bob`
 | Key | Fact |
 | --- | --- |
 | `1, 2, 10, 1, 100, 15` | `file:x#viewer@alice`, written at 15 |
-| `1, 2, 10, 3, 2, 4, 20, 16` | `file:x#viewer@team:eng#member`, written at 16 |
+| `1, 2, 10, 2, 2, 4, 20, 16` | `file:x#viewer@team:eng#member`, written at 16 |
 | `2, 4, 20, 1, 101, 9` | `team:eng#member@bob`, written at 9 |
 
 1. Look up rule `1, 2`: epoch 13, and a union that starts with `this`.
 2. In facts `1, 2, 10`, look for identity `101`. It isn't there.
-3. In the same run, the subjectsets start at kind 3. There is one: `2, 4, 20`, written at 16.
+3. In the same run, the subjectsets start at kind 2. There is one: `2, 4, 20`, written at 16.
 4. Look up rule `2, 4`: epoch 8, and `this`. The fact refers to both relations, and 16 is at or after 13 and 8, so it counts.
 5. In facts `2, 4, 20`, look for identity `101`. It's there, written at 9, which is at or after 8. Bob is a member, and the rest of the union isn't read.
 
@@ -123,7 +123,7 @@ Is bob in `file:x#viewer`? Take `team` 2, `member` 4, `x` 10, `eng` 20 and `bob`
 To answer at a past [[revision]], the store keeps what it would otherwise remove:
 
 - **Rules** add the revision each version starts at to the key: `namespace 4 | relation 4 | from 8`. A check at R takes the newest entry at or before R. Retiring a relation adds an entry with no bytecode. `from` isn't the epoch: changing `viewer`'s rewrite adds an entry and keeps its epoch, because it's still the same relation.
-- **Facts** keep their row, with the revision their span ended at.
+- **Facts** keep their row, with the revision their span closed at.
 
 ## Where it's kept
 
