@@ -363,7 +363,7 @@ This summary follows from the model and the guards. It isn't a separate rule.
 - Admins write and retire the facts under every other relation on the root, `namespace_creator`, `group_creator`, `operator`, `auditor`, `reader`, `writer`, `fact_writer`, `fact_reader` and `directory_reader`. They administer every customer namespace and own every group through `parent`.
 - A namespace's owners decide its owners, drop relations and retire it. Its admins, owners included, write and retire the facts under every relation but `owner` on the namespace and its relations, read those facts, and write new versions. Its admins do everything owners do except deciding owners, dropping relations and retiring it. Its writers write versions that keep every relation.
 - A namespace-wide relation flows down: whoever holds `fact_writer` on `billing` holds `writer` on every relation in `billing`, including relations added later.
-- A namespace's admins decide who may ask Check about its relations. They aren't checkers themselves until a fact makes them so..
+- A namespace's admins decide who may ask Check about its relations. They aren't checkers themselves until a fact makes them so.
 - A group's owners change its members and its owners, and read them.
 - An auditor reads every namespace's document, Sungma's own included, every fact in Sungma's own namespaces, and the facts under every relation in a customer's namespace, and changes nothing.
 
