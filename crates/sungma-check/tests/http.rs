@@ -211,7 +211,7 @@ async fn an_identity_outside_its_rules_is_rejected() -> TestResult {
         ("jos\u{e9}".to_owned(), "other than printable ASCII"),
         ("a b".to_owned(), "other than printable ASCII"),
         (String::new(), "an identity is empty"),
-        ("x".repeat(MAX_IDENTITY_BYTES + 1), "longer than 512 bytes"),
+        ("x".repeat(MAX_IDENTITY_BYTES + 1), "longer than 255 bytes"),
     ] {
         let body = json!({ "set": "file:design.md#viewer", "identity": identity });
         let (status, reply) = check(&state, body).await?;
