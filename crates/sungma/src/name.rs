@@ -61,7 +61,7 @@ pub const MAX_RELATION_BYTES: usize = 64;
 pub const MAX_RESOURCE_ID_BYTES: usize = 512;
 
 /// The longest identity.
-pub const MAX_IDENTITY_BYTES: usize = 512;
+pub const MAX_IDENTITY_BYTES: usize = 255;
 
 // Each name holds its text in an `Arc<str>`, so a clone shares the text
 // rather than copying it.

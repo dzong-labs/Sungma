@@ -88,7 +88,7 @@ A fact is refused if it breaks any of these limits:
 - A namespace name is at most 256 bytes.
 - A resource id is at most 512 bytes, room enough for a path.
 - A relation name is at most 64 bytes.
-- An identity is at most 512 bytes.
+- An identity is at most 255 bytes.
 
 Each part guards its own limit. A resource, the pair of a namespace and a resource id, has no limit of its own.
 
@@ -154,7 +154,7 @@ The cases each class covers, at minimum.
 1. A namespace name of 256 bytes loads and of 257 is refused.
 2. A resource id of 512 bytes loads and of 513 is refused.
 3. A relation name of 64 bytes loads and of 65 is refused.
-4. An identity of 512 bytes loads and of 513 is refused.
+4. An identity of 255 bytes loads and of 256 is refused.
 
 #### Errors
 
