@@ -115,7 +115,7 @@ dependencies = [
  "nom",
  "num-traits",
  "rusticata-macros",
- "thiserror 2.0.24",
+ "thiserror 2.0.32",
  "time",
 ]
 
@@ -627,7 +627,7 @@ dependencies = [
  "libc",
  "parking_lot 0.13.0",
  "rustls",
- "thiserror 2.0.24",
+ "thiserror 2.0.32",
  "tokio",
  "webpki-roots",
 ]
@@ -978,7 +978,7 @@ version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "71958f69fb2de856c5dd51ac9377e986ca1aa5919f931bf5395a807277f889a0"
 dependencies = [
- "thiserror 2.0.24",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -2304,7 +2304,7 @@ dependencies = [
  "rustc-hash",
  "rustls",
  "socket2",
- "thiserror 2.0.24",
+ "thiserror 2.0.32",
  "tokio",
  "tracing",
  "web-time",
@@ -2326,7 +2326,7 @@ dependencies = [
  "rustls",
  "rustls-pki-types",
  "slab",
- "thiserror 2.0.24",
+ "thiserror 2.0.32",
  "tinyvec",
  "tracing",
  "web-time",
@@ -3061,7 +3061,7 @@ dependencies = [
  "sungma-node",
  "sungma-table",
  "sungma-write",
- "thiserror 2.0.24",
+ "thiserror 2.0.32",
  "tokio",
 ]
 
@@ -3075,7 +3075,7 @@ dependencies = [
  "http-body-util",
  "sungma-author",
  "sungma-bff",
- "thiserror 2.0.24",
+ "thiserror 2.0.32",
  "tokio",
  "tower-sessions",
 ]
@@ -3096,7 +3096,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sungma-bff",
- "thiserror 2.0.24",
+ "thiserror 2.0.32",
  "tokio",
  "tower",
  "tower-sessions",
@@ -3123,7 +3123,7 @@ dependencies = [
  "sungma-schema",
  "sungma-table",
  "sungma-write",
- "thiserror 2.0.24",
+ "thiserror 2.0.32",
  "tokio",
  "tower",
 ]
@@ -3165,7 +3165,7 @@ dependencies = [
  "sungma-check",
  "sungma-names",
  "sungma-node",
- "thiserror 2.0.24",
+ "thiserror 2.0.32",
  "tokio",
 ]
 
@@ -3178,7 +3178,7 @@ dependencies = [
  "sungma",
  "sungma-schema",
  "sungma-table",
- "thiserror 2.0.24",
+ "thiserror 2.0.32",
  "tokio",
 ]
 
@@ -3196,7 +3196,7 @@ dependencies = [
  "sungma-schema",
  "sungma-table",
  "sungma-write",
- "thiserror 2.0.24",
+ "thiserror 2.0.32",
  "tokio",
 ]
 
@@ -3219,7 +3219,7 @@ dependencies = [
  "sungma-schema",
  "sungma-table",
  "sungma-write",
- "thiserror 2.0.24",
+ "thiserror 2.0.32",
  "tokio",
  "tower",
 ]
@@ -3240,7 +3240,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "proptest",
  "sungma-table",
- "thiserror 2.0.24",
+ "thiserror 2.0.32",
  "tokio",
 ]
 
@@ -3266,7 +3266,7 @@ dependencies = [
  "sungma-schema",
  "sungma-table",
  "sungma-write",
- "thiserror 2.0.24",
+ "thiserror 2.0.32",
  "tokio",
  "tower",
 ]
@@ -3348,11 +3348,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.24"
+version = "2.0.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
+checksum = "9e8694ddce8283bcba300341399ee0ec1700ca7765170f9b03f85e5ec829a35c"
 dependencies = [
- "thiserror-impl 2.0.24",
+ "thiserror-impl 2.0.32",
 ]
 
 [[package]]
@@ -3368,13 +3368,14 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.24"
+version = "2.0.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
+checksum = "dfb610aeb9fc84e5366be6490386efb0ea1525a3a194ddb143c6b2bfe6478a79"
 dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.6",
+ "unicode-ident",
 ]
 
 [[package]]
@@ -3599,7 +3600,7 @@ dependencies = [
  "rand 0.9.5",
  "serde",
  "serde_json",
- "thiserror 2.0.24",
+ "thiserror 2.0.32",
  "time",
  "tokio",
  "tracing",
@@ -4033,7 +4034,7 @@ dependencies = [
  "oid-registry",
  "ring",
  "rusticata-macros",
- "thiserror 2.0.24",
+ "thiserror 2.0.32",
  "time",
 ]
 
